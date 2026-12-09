@@ -225,6 +225,17 @@ pub async fn probe_upstream_branch_url(url: &url::Url, version: Option<&str>) ->
     }
 }
 
+/// The URL in a GitHub description such as "Mirror of <URL>", or `None` when
+/// the rest of the description is not an absolute URL.
+fn github_description_url(description: &str, prefix: &str) -> Option<url::Url> {
+    let target = description.trim_start_matches(prefix).trim_end_matches('.');
+    match url::Url::parse(target) {
+        Ok(url) => Some(url),
+        Err(url::ParseError::RelativeUrlWithoutBase) => None,
+        Err(e) => panic!("invalid URL {:?}: {}", target, e),
+    }
+}
+
 /// Check if a repository URL is canonical
 pub async fn check_repository_url_canonical(
     mut url: url::Url,
@@ -266,13 +277,9 @@ pub async fn check_repository_url_canonical(
                     }
 
                     if description.starts_with("Moved to") {
-                        let url = url::Url::parse(
-                            description
-                                .trim_start_matches("Moved to ")
-                                .trim_end_matches('.'),
-                        )
-                        .unwrap();
-                        return Box::pin(check_repository_url_canonical(url, version)).await;
+                        if let Some(url) = github_description_url(description, "Moved to ") {
+                            return Box::pin(check_repository_url_canonical(url, version)).await;
+                        }
                     }
 
                     if description.contains("has moved") {
@@ -283,13 +290,9 @@ pub async fn check_repository_url_canonical(
                     }
 
                     if description.starts_with("Mirror of ") {
-                        let url = url::Url::parse(
-                            description
-                                .trim_start_matches("Mirror of ")
-                                .trim_end_matches('.'),
-                        )
-                        .unwrap();
-                        return Box::pin(check_repository_url_canonical(url, version)).await;
+                        if let Some(url) = github_description_url(description, "Mirror of ") {
+                            return Box::pin(check_repository_url_canonical(url, version)).await;
+                        }
                     }
                 }
 
@@ -1430,6 +1433,19 @@ mod tests {
                 Some(false)
             )
             .await
+        );
+    }
+
+    #[test]
+    fn test_github_description_url() {
+        use super::github_description_url;
+        assert_eq!(
+            Some("https://example.com/foo".parse().unwrap()),
+            github_description_url("Moved to https://example.com/foo.", "Moved to ")
+        );
+        assert_eq!(
+            None,
+            github_description_url("Mirror of the official repo", "Mirror of ")
         );
     }
 
