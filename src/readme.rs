@@ -290,14 +290,22 @@ pub async fn guess_from_readme(
             }
 
             if let Some(url) = crate::vcs_command::url_from_vcs_command(cmdline.as_bytes()) {
-                urls.push(url.parse().unwrap());
+                match url.parse() {
+                    Ok(url) => urls.push(url),
+                    Err(url::ParseError::RelativeUrlWithoutBase) => {}
+                    Err(e) => panic!("invalid URL {:?}: {}", url, e),
+                }
             }
         }
         for m in lazy_regex::regex!("[\"'`](git clone.*)[\"`']").captures_iter(line) {
             if let Some(url) = crate::vcs_command::url_from_git_clone_command(
                 m.get(1).unwrap().as_str().as_bytes(),
             ) {
-                urls.push(url.parse().unwrap());
+                match url.parse() {
+                    Ok(url) => urls.push(url),
+                    Err(url::ParseError::RelativeUrlWithoutBase) => {}
+                    Err(e) => panic!("invalid URL {:?}: {}", url, e),
+                }
             }
         }
         #[cfg(feature = "breezy")]
