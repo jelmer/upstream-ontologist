@@ -235,7 +235,9 @@ pub fn description_from_readme_rst(
         .join("\n")
         + "\n";
 
-    let html = rst_to_html(&long_description)?;
+    // rst_parser and rst_renderer panic on some RST that they don't support.
+    let html = std::panic::catch_unwind(|| rst_to_html(&long_description))
+        .unwrap_or_else(|_| Err(ProviderError::ParseError("Unsupported RST".to_string())))?;
 
     let (description, mut md) = description_from_readme_html(&html)?;
 
@@ -1124,6 +1126,8 @@ This is a test of RST to HTML conversion."#;
     fn test_rst_to_html_invalid() {
         let rst = ".. image:: foo.png\n   :align: center\n";
         assert!(rst_to_html(rst).is_err());
+        let table = "+---+\n| a |\n+---+\n| b |\n+---+\n";
+        assert!(description_from_readme_rst(table).is_err());
     }
 
     #[test]
