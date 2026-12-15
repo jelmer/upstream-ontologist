@@ -1116,13 +1116,13 @@ This is a test of RST to HTML conversion."#;
         let html = rst_to_html(rst).unwrap();
         assert_eq!(
             html,
-            "<!doctype html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"color-scheme\" content=\"dark light\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<style>\n@counter-style footnote {\n  system: symbolic;\n  symbols: '*' '†' '‡' '§' '¶' '#' '♠' '♥' '♦' '♣';\n  /*suffix: ' ';*/\n}\nli.symbol {{ list-style-type: footnote; }}\n</style>\n</head>\n<body>\n\n\n<section id=\"rst\">\n<h1>RST</h1>\n<p>This is a test of RST to HTML conversion.</p>\n</section>\n</body>\n</html>\n"
+            "<!doctype html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"color-scheme\" content=\"dark light\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<style>\n@counter-style footnote-numeric {\n    system: numeric;\n    symbols: '0' '1' '2' '3' '4' '5' '6' '7' '8' '9';\n    prefix: '[';\n    suffix: '] ';\n}\n@counter-style footnote-symbolic {\n    system: symbolic;\n    symbols: '*' '†' '‡' '§' '¶' '#' '♠' '♥' '♦' '♣';\n    prefix: '';\n    suffix: ' ';\n}\n.footnote-reference:target,\nol.footnotes > li:target {\n    background-color: hsl(60 100% 50% / 0.2);\n}\nol.footnotes > li {\n    list-style-type: footnote-numeric;\n}\nol.footnotes > li.symbol {\n    list-style-type: footnote-symbolic;\n}\nol.footnotes > li > .backrefs {\n    float: left;\n    font-size: 0.8em;\n}\n</style>\n</head>\n<body>\n\n\n<section id=\"rst\">\n<h1>RST</h1>\n<p>This is a test of RST to HTML conversion.</p>\n</section>\n</body>\n</html>\n"
         );
     }
 
     #[test]
     fn test_rst_to_html_invalid() {
-        let rst = ".. image:: foo.png\n   :align: center\n";
+        let rst = ".. image:: foo.png\n   :align: sideways\n";
         assert!(rst_to_html(rst).is_err());
     }
 
