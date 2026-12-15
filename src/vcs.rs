@@ -266,13 +266,16 @@ pub async fn check_repository_url_canonical(
                     }
 
                     if description.starts_with("Moved to") {
-                        let url = url::Url::parse(
-                            description
-                                .trim_start_matches("Moved to ")
-                                .trim_end_matches('.'),
-                        )
-                        .unwrap();
-                        return Box::pin(check_repository_url_canonical(url, version)).await;
+                        let target = description
+                            .trim_start_matches("Moved to ")
+                            .trim_end_matches('.');
+                        match url::Url::parse(target) {
+                            Ok(url) => {
+                                return Box::pin(check_repository_url_canonical(url, version)).await
+                            }
+                            Err(url::ParseError::RelativeUrlWithoutBase) => {}
+                            Err(e) => panic!("invalid URL {:?}: {}", target, e),
+                        }
                     }
 
                     if description.contains("has moved") {
@@ -283,13 +286,16 @@ pub async fn check_repository_url_canonical(
                     }
 
                     if description.starts_with("Mirror of ") {
-                        let url = url::Url::parse(
-                            description
-                                .trim_start_matches("Mirror of ")
-                                .trim_end_matches('.'),
-                        )
-                        .unwrap();
-                        return Box::pin(check_repository_url_canonical(url, version)).await;
+                        let target = description
+                            .trim_start_matches("Mirror of ")
+                            .trim_end_matches('.');
+                        match url::Url::parse(target) {
+                            Ok(url) => {
+                                return Box::pin(check_repository_url_canonical(url, version)).await
+                            }
+                            Err(url::ParseError::RelativeUrlWithoutBase) => {}
+                            Err(e) => panic!("invalid URL {:?}: {}", target, e),
+                        }
                     }
                 }
 
