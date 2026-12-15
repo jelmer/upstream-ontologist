@@ -12,3 +12,7 @@ Description: >
  Please report bugs at:
 
      https://github.com/OpenPrinting/cups-filters/issues
+
+ To work on your fork, run `git clone git@github.com:you/blah.git` or:
+
+    git clone git@github.com:you/blah.git
