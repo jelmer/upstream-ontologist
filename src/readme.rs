@@ -263,7 +263,7 @@ pub async fn guess_from_readme(
     path: &std::path::Path,
     _trust_package: bool,
 ) -> Result<Vec<UpstreamDatumWithMetadata>, ProviderError> {
-    let mut urls: Vec<url::Url> = vec![];
+    let mut urls: Vec<String> = vec![];
     let mut ret = vec![];
 
     let f = std::fs::File::open(path)?;
@@ -290,27 +290,27 @@ pub async fn guess_from_readme(
             }
 
             if let Some(url) = crate::vcs_command::url_from_vcs_command(cmdline.as_bytes()) {
-                urls.push(url.parse().unwrap());
+                urls.push(url);
             }
         }
         for m in lazy_regex::regex!("[\"'`](git clone.*)[\"`']").captures_iter(line) {
             if let Some(url) = crate::vcs_command::url_from_git_clone_command(
                 m.get(1).unwrap().as_str().as_bytes(),
             ) {
-                urls.push(url.parse().unwrap());
+                urls.push(url);
             }
         }
         #[cfg(feature = "breezy")]
         if let Some(m) = lazy_regex::regex_find!(r"cvs.*-d\s*:pserver:.*", line) {
             if let Some(url) = crate::vcs_command::url_from_cvs_co_command(m.as_bytes()) {
-                urls.push(url.parse().unwrap());
+                urls.push(url);
             }
         }
         for m in lazy_regex::regex!("($ )?(svn co .*)").captures_iter(line) {
             if let Some(url) =
                 crate::vcs_command::url_from_svn_co_command(m.get(2).unwrap().as_str().as_bytes())
             {
-                urls.push(url.parse().unwrap());
+                urls.push(url);
             }
         }
         const PROJECT_RE: &str = "([^/]+)/([^/?.()\"#>\\s]*[^-,/?.()\"#>\\s])";
@@ -428,11 +428,13 @@ pub async fn guess_from_readme(
     }
     ret.extend(extra_metadata);
 
-    let prefer_public = |url: &url::Url| -> i32 {
-        if url.scheme().contains("ssh") {
-            1
-        } else {
-            0
+    let mut urls =
+        futures::future::join_all(urls.iter().map(|url| crate::vcs::sanitize_url(url))).await;
+
+    let prefer_public = |url: &String| -> i32 {
+        match url::Url::parse(url) {
+            Ok(url) if url.scheme().contains("ssh") => 1,
+            _ => 0,
         }
     };
 
@@ -440,7 +442,7 @@ pub async fn guess_from_readme(
 
     if !urls.is_empty() {
         ret.push(UpstreamDatumWithMetadata {
-            datum: UpstreamDatum::Repository(urls.remove(0).to_string()),
+            datum: UpstreamDatum::Repository(urls.remove(0)),
             certainty: Some(Certainty::Possible),
             origin: Some(path.into()),
         });
