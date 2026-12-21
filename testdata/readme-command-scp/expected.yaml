@@ -1,0 +1,10 @@
+Bug-Database: https://github.com/blah/blah/issues
+Bug-Submit: https://github.com/blah/blah/issues/new
+Homepage: https://github.com/blah/blah
+Name: readme-command-scp
+Repository: https://github.com/blah/blah.git
+Repository-Browse: https://github.com/blah/blah
+Description: >
+ This is a project. Clone it with `git clone git@github.com:blah/blah.git` or by running:
+
+    git clone git@github.com:blah/blah.git

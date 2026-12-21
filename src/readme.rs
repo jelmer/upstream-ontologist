@@ -258,6 +258,20 @@ pub fn description_from_readme_md(
     description_from_readme_html(&html_output)
 }
 
+/// Parse a clone location, converting an scp-style one such as `git@host:owner/repo`.
+fn parse_clone_url(url: &str) -> Option<url::Url> {
+    match url.parse() {
+        Ok(url) => Some(url),
+        #[cfg(feature = "breezy")]
+        Err(url::ParseError::RelativeUrlWithoutBase) => {
+            crate::vcs::fixup_rcp_style_git_repo_url(url)
+        }
+        #[cfg(not(feature = "breezy"))]
+        Err(url::ParseError::RelativeUrlWithoutBase) => None,
+        Err(e) => panic!("invalid URL {:?}: {}", url, e),
+    }
+}
+
 /// Guesses upstream metadata from README files
 pub async fn guess_from_readme(
     path: &std::path::Path,
@@ -290,14 +304,14 @@ pub async fn guess_from_readme(
             }
 
             if let Some(url) = crate::vcs_command::url_from_vcs_command(cmdline.as_bytes()) {
-                urls.push(url.parse().unwrap());
+                urls.extend(parse_clone_url(&url));
             }
         }
         for m in lazy_regex::regex!("[\"'`](git clone.*)[\"`']").captures_iter(line) {
             if let Some(url) = crate::vcs_command::url_from_git_clone_command(
                 m.get(1).unwrap().as_str().as_bytes(),
             ) {
-                urls.push(url.parse().unwrap());
+                urls.extend(parse_clone_url(&url));
             }
         }
         #[cfg(feature = "breezy")]
