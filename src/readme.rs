@@ -258,6 +258,24 @@ pub fn description_from_readme_md(
     description_from_readme_html(&html_output)
 }
 
+/// Parse a repository location found in a VCS command line.
+///
+/// Returns `None` for locations that are not URLs and can not be converted
+/// to one.
+fn parse_repo_location(location: &str) -> Option<url::Url> {
+    let err = match location.parse() {
+        Ok(url) => return Some(url),
+        Err(e) => e,
+    };
+    // rcp-style locations, such as git@example.com:foo/bar
+    #[cfg(feature = "breezy")]
+    if let Some(url) = crate::vcs::fixup_rcp_style_git_repo_url(location) {
+        return Some(url);
+    }
+    log::debug!("Ignoring repository location {:?}: {}", location, err);
+    None
+}
+
 /// Guesses upstream metadata from README files
 pub async fn guess_from_readme(
     path: &std::path::Path,
@@ -290,27 +308,27 @@ pub async fn guess_from_readme(
             }
 
             if let Some(url) = crate::vcs_command::url_from_vcs_command(cmdline.as_bytes()) {
-                urls.push(url.parse().unwrap());
+                urls.extend(parse_repo_location(&url));
             }
         }
         for m in lazy_regex::regex!("[\"'`](git clone.*)[\"`']").captures_iter(line) {
             if let Some(url) = crate::vcs_command::url_from_git_clone_command(
                 m.get(1).unwrap().as_str().as_bytes(),
             ) {
-                urls.push(url.parse().unwrap());
+                urls.extend(parse_repo_location(&url));
             }
         }
         #[cfg(feature = "breezy")]
         if let Some(m) = lazy_regex::regex_find!(r"cvs.*-d\s*:pserver:.*", line) {
             if let Some(url) = crate::vcs_command::url_from_cvs_co_command(m.as_bytes()) {
-                urls.push(url.parse().unwrap());
+                urls.extend(parse_repo_location(&url));
             }
         }
         for m in lazy_regex::regex!("($ )?(svn co .*)").captures_iter(line) {
             if let Some(url) =
                 crate::vcs_command::url_from_svn_co_command(m.get(2).unwrap().as_str().as_bytes())
             {
-                urls.push(url.parse().unwrap());
+                urls.extend(parse_repo_location(&url));
             }
         }
         const PROJECT_RE: &str = "([^/]+)/([^/?.()\"#>\\s]*[^-,/?.()\"#>\\s])";
@@ -1104,6 +1122,34 @@ fn rst_to_html(rst_text: &str) -> Result<String, ProviderError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn test_guess_from_readme_rcp_location() {
+        let td = tempfile::tempdir().unwrap();
+        let path = td.path().join("README");
+        std::fs::write(
+            &path,
+            "git clone git@github.com:zalandoresearch/fashion-mnist.git\n",
+        )
+        .unwrap();
+        let mut expected = vec![UpstreamDatumWithMetadata {
+            datum: UpstreamDatum::Description(
+                "git clone git@github.com:zalandoresearch/fashion-mnist.git\n".to_string(),
+            ),
+            certainty: Some(Certainty::Possible),
+            origin: Some(path.clone().into()),
+        }];
+        if cfg!(feature = "breezy") {
+            expected.push(UpstreamDatumWithMetadata {
+                datum: UpstreamDatum::Repository(
+                    "ssh://git@github.com/zalandoresearch/fashion-mnist.git".to_string(),
+                ),
+                certainty: Some(Certainty::Possible),
+                origin: Some(path.clone().into()),
+            });
+        }
+        assert_eq!(guess_from_readme(&path, false).await.unwrap(), expected);
+    }
 
     #[test]
     fn test_rst_to_html() {
