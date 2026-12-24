@@ -3721,13 +3721,22 @@ pub trait ThirdPartyRepository {
             return Ok(());
         }
 
-        extend_from_external_guesser(
+        let certainty = self.max_supported_certainty();
+        if !possible_fields_missing(metadata, self.supported_fields(), certainty) {
+            return Ok(());
+        }
+
+        let new_items = self.guess_metadata(name).await?;
+        update_from_guesses(
             metadata,
-            Some(self.max_supported_certainty()),
-            self.supported_fields(),
-            || async { self.guess_metadata(name).await.unwrap() },
-        )
-        .await;
+            new_items
+                .into_iter()
+                .map(|datum| UpstreamDatumWithMetadata {
+                    datum,
+                    certainty: Some(certainty),
+                    origin: None,
+                }),
+        );
 
         Ok(())
     }
@@ -4236,6 +4245,38 @@ impl Guesser for EnvironmentGuesser {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct FailingRepository;
+
+    #[async_trait::async_trait]
+    impl ThirdPartyRepository for FailingRepository {
+        fn name(&self) -> &'static str {
+            "failing"
+        }
+
+        fn supported_fields(&self) -> &'static [&'static str] {
+            &["Homepage"]
+        }
+
+        fn max_supported_certainty(&self) -> Certainty {
+            Certainty::Certain
+        }
+
+        async fn guess_metadata(&self, _name: &str) -> Result<Vec<UpstreamDatum>, ProviderError> {
+            Err(ProviderError::ParseError("broken".to_string()))
+        }
+    }
+
+    #[tokio::test]
+    async fn test_third_party_repository_error() {
+        let mut metadata = vec![];
+        let err = FailingRepository
+            .extend_metadata(&mut metadata, "foo", None)
+            .await
+            .unwrap_err();
+        assert!(matches!(err, ProviderError::ParseError(ref e) if e == "broken"));
+        assert_eq!(metadata, vec![]);
+    }
 
     #[test]
     fn test_upstream_metadata() {
