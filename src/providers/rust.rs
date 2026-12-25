@@ -175,8 +175,8 @@ pub struct User {
     pub id: i32,
     /// User login name
     pub login: String,
-    /// User display name
-    pub name: String,
+    /// User display name, if the user has set one
+    pub name: Option<String>,
     /// User profile URL
     pub url: String,
 }
@@ -218,8 +218,8 @@ pub struct CrateVersion {
     pub has_lib: bool,
     /// Version ID
     pub id: i32,
-    /// Library links
-    pub lib_links: Option<HashMap<String, String>>,
+    /// Name of the native library this version links to
+    pub lib_links: Option<String>,
     /// License identifier
     pub license: Option<String>,
     /// Various links
@@ -548,6 +548,28 @@ mod crates_io_tests {
         let crate_info: CrateInfo = serde_json::from_str(data).unwrap();
 
         assert_eq!(crate_info.crate_.name, "breezy");
+    }
+
+    #[test]
+    fn test_load_crate_info_null_user_name() {
+        let data = include_str!("../testdata/crates.io-null-user-name.json");
+
+        let crate_info: CrateInfo = serde_json::from_str(data).unwrap();
+
+        assert_eq!(crate_info.crate_.name, "lsp-server");
+        let publisher = crate_info.versions[0].published_by.as_ref().unwrap();
+        assert_eq!(publisher.login, "rust-lang-owner");
+        assert_eq!(publisher.name, None);
+    }
+
+    #[test]
+    fn test_load_crate_info_lib_links() {
+        let data = include_str!("../testdata/crates.io-lib-links.json");
+
+        let crate_info: CrateInfo = serde_json::from_str(data).unwrap();
+
+        assert_eq!(crate_info.crate_.name, "libgit2-sys");
+        assert_eq!(crate_info.versions[0].lib_links.as_deref(), Some("git2"));
     }
 
     #[test]

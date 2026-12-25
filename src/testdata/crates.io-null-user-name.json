@@ -1,0 +1,112 @@
+{
+  "crate": {
+    "id": "lsp-server",
+    "name": "lsp-server",
+    "updated_at": "2026-10-08T19:08:37.731653Z",
+    "versions": [
+      2800737
+    ],
+    "keywords": [],
+    "categories": [],
+    "badges": [],
+    "created_at": "2019-08-30T14:18:28.228046Z",
+    "downloads": 21221758,
+    "recent_downloads": 5037646,
+    "default_version": "0.10.0",
+    "num_versions": 26,
+    "yanked": false,
+    "max_version": "0.10.0",
+    "newest_version": "0.10.0",
+    "max_stable_version": "0.10.0",
+    "description": "Generic LSP server scaffold.",
+    "homepage": null,
+    "documentation": null,
+    "repository": "https://github.com/rust-lang/rust-analyzer/tree/master/lib/lsp-server",
+    "links": {
+      "version_downloads": "/api/v1/crates/lsp-server/downloads",
+      "versions": null,
+      "owners": "/api/v1/crates/lsp-server/owners",
+      "owner_team": "/api/v1/crates/lsp-server/owner_team",
+      "owner_user": "/api/v1/crates/lsp-server/owner_user",
+      "reverse_dependencies": "/api/v1/crates/lsp-server/reverse_dependencies"
+    },
+    "exact_match": false,
+    "trustpub_only": true
+  },
+  "versions": [
+    {
+      "id": 2800737,
+      "crate": "lsp-server",
+      "num": "0.10.0",
+      "dl_path": "/api/v1/crates/lsp-server/0.10.0/download",
+      "readme_path": "/api/v1/crates/lsp-server/0.10.0/readme",
+      "updated_at": "2026-07-16T16:04:02.873778Z",
+      "created_at": "2026-07-16T16:04:02.873778Z",
+      "downloads": 3421419,
+      "features": {},
+      "yanked": false,
+      "yank_message": null,
+      "lib_links": null,
+      "license": "MIT OR Apache-2.0",
+      "links": {
+        "dependencies": "/api/v1/crates/lsp-server/0.10.0/dependencies",
+        "version_downloads": "/api/v1/crates/lsp-server/0.10.0/downloads",
+        "authors": "/api/v1/crates/lsp-server/0.10.0/authors"
+      },
+      "crate_size": 18327,
+      "published_by": {
+        "id": 55123,
+        "login": "rust-lang-owner",
+        "name": null,
+        "avatar": "https://avatars.githubusercontent.com/u/53090244?v=4",
+        "url": "https://github.com/rust-lang-owner",
+        "github_username_matches": true,
+        "created_at": "2019-07-19T14:45:57Z"
+      },
+      "audit_actions": [
+        {
+          "action": "publish",
+          "user": {
+            "id": 55123,
+            "login": "rust-lang-owner",
+            "name": null,
+            "avatar": "https://avatars.githubusercontent.com/u/53090244?v=4",
+            "url": "https://github.com/rust-lang-owner",
+            "github_username_matches": true,
+            "created_at": "2019-07-19T14:45:57Z"
+          },
+          "time": "2026-07-16T16:04:02.873778Z"
+        }
+      ],
+      "checksum": "3ee25a31f2e571e426eef2896179450cafc7e2f5be00d8a93b1c2d21c0ff7656",
+      "rust_version": null,
+      "has_lib": true,
+      "bin_names": [],
+      "edition": "2024",
+      "description": "Generic LSP server scaffold.",
+      "homepage": null,
+      "documentation": null,
+      "repository": "https://github.com/rust-lang/rust-analyzer/tree/master/lib/lsp-server",
+      "trustpub_data": null,
+      "linecounts": {
+        "languages": {
+          "Rust": {
+            "code_lines": 808,
+            "comment_lines": 10,
+            "files": 6
+          }
+        },
+        "total_code_lines": 808,
+        "total_comment_lines": 10
+      },
+      "notable_files": {
+        "lib": {
+          "path": "src/lib.rs",
+          "name": "lsp_server"
+        }
+      }
+    }
+  ],
+  "keywords": [],
+  "categories": []
+}

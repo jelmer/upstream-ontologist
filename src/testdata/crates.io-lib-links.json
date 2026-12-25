@@ -1,0 +1,161 @@
+{
+  "crate": {
+    "id": "libgit2-sys",
+    "name": "libgit2-sys",
+    "updated_at": "2026-12-20T17:15:40.35987Z",
+    "versions": [
+      4287506
+    ],
+    "keywords": [],
+    "categories": [],
+    "badges": [],
+    "created_at": "2014-11-13T06:35:27.096084Z",
+    "downloads": 136305171,
+    "recent_downloads": 20718571,
+    "default_version": "0.19.0+2.0.0",
+    "num_versions": 155,
+    "yanked": false,
+    "max_version": "0.19.0+2.0.0",
+    "newest_version": "0.19.0+2.0.0",
+    "max_stable_version": "0.19.0+2.0.0",
+    "description": "Native bindings to the libgit2 library",
+    "homepage": null,
+    "documentation": null,
+    "repository": "https://github.com/rust-lang/git2-rs",
+    "links": {
+      "version_downloads": "/api/v1/crates/libgit2-sys/downloads",
+      "versions": null,
+      "owners": "/api/v1/crates/libgit2-sys/owners",
+      "owner_team": "/api/v1/crates/libgit2-sys/owner_team",
+      "owner_user": "/api/v1/crates/libgit2-sys/owner_user",
+      "reverse_dependencies": "/api/v1/crates/libgit2-sys/reverse_dependencies"
+    },
+    "exact_match": false,
+    "trustpub_only": true
+  },
+  "versions": [
+    {
+      "id": 4287506,
+      "crate": "libgit2-sys",
+      "num": "0.19.0+2.0.0",
+      "dl_path": "/api/v1/crates/libgit2-sys/0.19.0+2.0.0/download",
+      "readme_path": "/api/v1/crates/libgit2-sys/0.19.0+2.0.0/readme",
+      "updated_at": "2026-12-20T17:15:40.35987Z",
+      "created_at": "2026-12-20T17:15:40.35987Z",
+      "downloads": 49176,
+      "features": {
+        "https": [
+          "openssl-sys"
+        ],
+        "ssh": [
+          "libssh2-sys"
+        ],
+        "vendored": [],
+        "vendored-openssl": [
+          "openssl-sys/vendored"
+        ],
+        "zlib-ng-compat": [
+          "libz-sys/zlib-ng",
+          "libssh2-sys?/zlib-ng-compat"
+        ]
+      },
+      "yanked": false,
+      "yank_message": null,
+      "lib_links": "git2",
+      "license": "MIT OR Apache-2.0",
+      "links": {
+        "dependencies": "/api/v1/crates/libgit2-sys/0.19.0+2.0.0/dependencies",
+        "version_downloads": "/api/v1/crates/libgit2-sys/0.19.0+2.0.0/downloads",
+        "authors": "/api/v1/crates/libgit2-sys/0.19.0+2.0.0/authors"
+      },
+      "crate_size": 2360252,
+      "published_by": null,
+      "audit_actions": [],
+      "checksum": "0124c60fca92c1c21f68e342143c8f40e8731af94856c6bfde41ef0ee2de0750",
+      "rust_version": "1.87",
+      "has_lib": true,
+      "bin_names": [],
+      "edition": "2021",
+      "description": "Native bindings to the libgit2 library",
+      "homepage": null,
+      "documentation": null,
+      "repository": "https://github.com/rust-lang/git2-rs",
+      "trustpub_data": {
+        "provider": "github",
+        "repository": "rust-lang/git2-rs",
+        "run_id": "50655398288",
+        "sha": "01e6cc65017dbef34141004194b5a1b277d9a8c7"
+      },
+      "linecounts": {
+        "languages": {
+          "AWK": {
+            "code_lines": 184,
+            "comment_lines": 280,
+            "files": 3
+          },
+          "C": {
+            "code_lines": 155876,
+            "comment_lines": 20656,
+            "files": 288
+          },
+          "C Header": {
+            "code_lines": 37771,
+            "comment_lines": 28788,
+            "files": 357
+          },
+          "JavaScript": {
+            "code_lines": 2464,
+            "comment_lines": 34,
+            "files": 3
+          },
+          "Module-Definition": {
+            "code_lines": 58,
+            "comment_lines": 0,
+            "files": 2
+          },
+          "PHP": {
+            "code_lines": 159,
+            "comment_lines": 25,
+            "files": 1
+          },
+          "Perl": {
+            "code_lines": 2299,
+            "comment_lines": 1173,
+            "files": 25
+          },
+          "Python": {
+            "code_lines": 504,
+            "comment_lines": 62,
+            "files": 3
+          },
+          "Rust": {
+            "code_lines": 4883,
+            "comment_lines": 105,
+            "files": 2
+          },
+          "Shell": {
+            "code_lines": 797,
+            "comment_lines": 79,
+            "files": 8
+          }
+        },
+        "total_code_lines": 204995,
+        "total_comment_lines": 51202
+      },
+      "notable_files": {
+        "build": {
+          "path": "build.rs"
+        },
+        "lib": {
+          "path": "lib.rs",
+          "name": "libgit2_sys"
+        },
+        "changelog": {
+          "path": "CHANGELOG.md"
+        }
+      }
+    }
+  ],
+  "keywords": [],
+  "categories": []
+}
