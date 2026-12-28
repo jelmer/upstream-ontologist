@@ -347,6 +347,51 @@ pub async fn check_repository_url_canonical(
     ))
 }
 
+/// Forges, other than GitLab, where repositories are always at `/<owner>/<repository>`
+const OWNER_REPOSITORY_FORGES: &[&str] = &["github.com", "codeberg.org"];
+
+/// A page on a forge, split into the repository and what comes after it
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ForgeUrl {
+    /// URL of the repository, without `.git`
+    pub repository: Url,
+    /// Path of the page in the repository, such as `tree/main/foo`
+    pub page: Option<String>,
+}
+
+/// Split the URL of a repository or a page in it, without network access
+///
+/// Returns `None` if the URL is not for a repository on a known forge.
+pub fn split_forge_url(url: &Url) -> Option<ForgeUrl> {
+    if !matches!(url.scheme(), "http" | "https" | "git") {
+        return None;
+    }
+    let host = url.host_str()?;
+    let host = host.strip_prefix("www.").unwrap_or(host);
+    let segments: Vec<&str> = url.path_segments()?.filter(|s| !s.is_empty()).collect();
+    let (repository, page) = if OWNER_REPOSITORY_FORGES.contains(&host) {
+        segments.split_at_checked(2)?
+    } else if KNOWN_GITLAB_SITES.contains(&host) || host.starts_with("gitlab.") {
+        // Projects can be nested in groups, so only the separator tells them
+        // apart from pages.
+        match segments.iter().position(|s| *s == "-") {
+            Some(end) => (&segments[..end], &segments[end + 1..]),
+            None => (&segments[..], &[][..]),
+        }
+    } else {
+        return None;
+    };
+    if repository.len() < 2 {
+        return None;
+    }
+    let path = repository.join("/");
+    let path = path.strip_suffix(".git").unwrap_or(&path);
+    Some(ForgeUrl {
+        repository: Url::parse(&format!("https://{host}/{path}")).ok()?,
+        page: (!page.is_empty()).then(|| page.join("/")),
+    })
+}
+
 /// Check if the specified hostname contains a GitLab site
 pub async fn is_gitlab_site(hostname: &str, net_access: Option<bool>) -> bool {
     if KNOWN_GITLAB_SITES.contains(&hostname) {
@@ -1847,5 +1892,76 @@ mod tests {
             result,
             Some(Url::parse("https://code.launchpad.net/ubuntu/test-package").unwrap())
         );
+    }
+}
+
+#[cfg(test)]
+mod forge_url_tests {
+    use super::*;
+
+    fn split(url: &str) -> Option<(String, Option<String>)> {
+        let forge_url = split_forge_url(&url.parse().unwrap())?;
+        Some((forge_url.repository.to_string(), forge_url.page))
+    }
+
+    #[test]
+    fn test_repository() {
+        for (url, expected) in [
+            ("https://github.com/foo/bar", "https://github.com/foo/bar"),
+            (
+                "http://www.github.com/foo/Bar.git/",
+                "https://github.com/foo/Bar",
+            ),
+            (
+                "git://codeberg.org/foo/bar.git",
+                "https://codeberg.org/foo/bar",
+            ),
+            (
+                "https://gitlab.com/group/sub/bar.git",
+                "https://gitlab.com/group/sub/bar",
+            ),
+            (
+                "https://salsa.debian.org/foo/bar",
+                "https://salsa.debian.org/foo/bar",
+            ),
+        ] {
+            assert_eq!(split(url), Some((expected.to_string(), None)), "{url}");
+        }
+    }
+
+    #[test]
+    fn test_page() {
+        for (url, repository, page) in [
+            (
+                "https://github.com/foo/bar/tree/main/baz",
+                "https://github.com/foo/bar",
+                "tree/main/baz",
+            ),
+            (
+                "https://gitlab.com/group/sub/bar/-/issues",
+                "https://gitlab.com/group/sub/bar",
+                "issues",
+            ),
+        ] {
+            assert_eq!(
+                split(url),
+                Some((repository.to_string(), Some(page.to_string()))),
+                "{url}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_not_a_repository() {
+        for url in [
+            "https://example.com/foo/bar",
+            "https://github.com/foo",
+            "https://github.com/",
+            "https://gitlab.com/-/foo/bar",
+            "ssh://git@github.com/foo/bar",
+            "mailto:foo@example.com",
+        ] {
+            assert_eq!(split(url), None, "{url}");
+        }
     }
 }
