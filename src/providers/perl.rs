@@ -449,151 +449,118 @@ pub fn guess_from_makefile_pl(
     Ok(results)
 }
 
-/// CPAN module information
-#[derive(Deserialize)]
-pub struct Module {
-    /// Numeric version representation
-    pub version_numified: f64,
-    /// Version string
-    pub version: String,
-    /// Whether the module is authorized
-    pub authorized: bool,
-    /// Module name
-    pub name: String,
-    /// Whether the module is indexed
-    pub indexed: bool,
+/// Links for a CPAN distribution
+#[derive(Debug, Default, Deserialize)]
+pub struct CpanResources {
+    /// Home page
+    pub homepage: Option<String>,
+    /// Version control repository
+    pub repository: Option<CpanRepository>,
+    /// Bug tracker
+    pub bugtracker: Option<CpanBugtracker>,
 }
 
-/// File statistics for a CPAN module
-#[derive(Deserialize)]
-pub struct Stat {
-    /// User ID
-    pub uid: isize,
-    /// Modification time
-    pub mtime: isize,
-    /// File size in bytes
-    pub size: isize,
-    /// File mode
-    pub mode: isize,
-    /// Group ID
-    pub gid: isize,
+/// Repository of a CPAN distribution
+#[derive(Debug, Deserialize)]
+pub struct CpanRepository {
+    /// URL to clone
+    pub url: Option<String>,
+    /// URL to browse
+    pub web: Option<String>,
 }
 
-/// Complete CPAN module metadata
-#[derive(Deserialize)]
-pub struct CpanModule {
-    /// Module maturity level
-    pub maturity: String,
-    /// Release identifier
-    pub release: String,
-    /// Author name
-    pub author: String,
-    /// Source lines of Perl code
-    pub slop: isize,
-    /// Download URL for the module
-    pub download_url: url::Url,
-    /// List of modules in this release
-    pub module: Vec<Module>,
-    /// POD documentation lines
-    pub pod_lines: Vec<String>,
-    /// Module version
-    pub version: String,
-    /// Whether the module is deprecated
-    pub deprecated: bool,
-    /// Nesting level
-    pub level: isize,
-    /// MIME type of the file
-    pub mime: String,
-    /// Release date
-    pub date: String,
-    /// File path within the distribution
-    pub path: String,
-    /// Distribution name
+/// Bug tracker of a CPAN distribution
+#[derive(Debug, Deserialize)]
+pub struct CpanBugtracker {
+    /// URL of the bug tracker
+    pub web: Option<String>,
+    /// Email address to report bugs to
+    pub mailto: Option<String>,
+}
+
+/// Release of a CPAN distribution
+#[derive(Debug, Deserialize)]
+pub struct CpanRelease {
+    /// Distribution name, e.g. "Foo-Bar"
     pub distribution: String,
-    /// POD documentation content
-    pub pod: String,
-    /// Module name
+    /// Name of the release, e.g. "Foo-Bar-1.0"
     pub name: String,
-    /// Source lines of code
-    pub sloc: isize,
-    /// File statistics
-    pub stat: Stat,
-    /// Numeric version representation
-    pub version_numified: f64,
-    /// Whether the file is binary
-    pub binary: bool,
-    /// Unique identifier
-    pub id: String,
-    /// Whether this is a directory
-    pub directory: bool,
-    /// Whether the module is indexed
-    pub indexed: bool,
-    /// Whether the module is authorized
-    pub authorized: bool,
+    /// Name of the main module, e.g. "Foo::Bar"
+    pub main_module: Option<String>,
+    /// Short description
+    pub r#abstract: Option<String>,
+    /// URL of the tarball
+    pub download_url: url::Url,
+    /// Links
+    #[serde(default)]
+    pub resources: CpanResources,
 }
 
-impl TryFrom<CpanModule> for UpstreamMetadata {
-    type Error = crate::ProviderError;
-
-    fn try_from(value: CpanModule) -> Result<Self, Self::Error> {
-        let mut metadata = UpstreamMetadata::default();
-
-        metadata.insert(UpstreamDatumWithMetadata {
-            datum: UpstreamDatum::Name(value.name),
-            certainty: Some(Certainty::Certain),
-            origin: None,
-        });
-
-        metadata.insert(UpstreamDatumWithMetadata {
-            datum: UpstreamDatum::Version(value.version),
-            certainty: Some(Certainty::Certain),
-            origin: None,
-        });
-
-        metadata.insert(UpstreamDatumWithMetadata {
-            datum: UpstreamDatum::Homepage(value.download_url.to_string()),
-            certainty: Some(Certainty::Certain),
-            origin: None,
-        });
-
-        metadata.insert(UpstreamDatumWithMetadata {
-            datum: UpstreamDatum::Download(value.download_url.to_string()),
-            certainty: Some(Certainty::Certain),
-            origin: None,
-        });
-
-        metadata.insert(UpstreamDatumWithMetadata {
-            datum: UpstreamDatum::Author(vec![crate::Person::from(value.author.as_str())]),
-            certainty: Some(Certainty::Certain),
-            origin: None,
-        });
-
-        Ok(metadata)
+impl CpanRelease {
+    /// Version of the release
+    ///
+    /// The API also has a field for this, but that is a number for some releases,
+    /// which loses any trailing zeros.
+    pub fn version(&self) -> Option<&str> {
+        self.name
+            .strip_prefix(&self.distribution)?
+            .strip_prefix('-')
+            .filter(|version| !version.is_empty())
     }
 }
 
-/// Loads CPAN module data from the MetaCPAN API
-pub async fn load_cpan_data(module: &str) -> Result<Option<CpanModule>, crate::ProviderError> {
-    let url: url::Url = format!("https://fastapi.metacpan.org/v1/release/{}", module)
+impl From<CpanRelease> for UpstreamMetadata {
+    fn from(release: CpanRelease) -> Self {
+        let version = release.version().map(str::to_string);
+        let resources = release.resources;
+        let (repository, repository_browse) = resources
+            .repository
+            .map_or((None, None), |repository| (repository.url, repository.web));
+        let (bug_database, bug_submit) = resources
+            .bugtracker
+            .map_or((None, None), |tracker| (tracker.web, tracker.mailto));
+        let data = [
+            Some(UpstreamDatum::Name(release.distribution)),
+            version.map(UpstreamDatum::Version),
+            Some(UpstreamDatum::Archive("CPAN".to_string())),
+            Some(UpstreamDatum::Download(release.download_url.to_string())),
+            release.r#abstract.map(UpstreamDatum::Summary),
+            resources.homepage.map(UpstreamDatum::Homepage),
+            repository
+                .or_else(|| repository_browse.clone())
+                .map(UpstreamDatum::Repository),
+            repository_browse.map(UpstreamDatum::RepositoryBrowse),
+            bug_database.map(UpstreamDatum::BugDatabase),
+            bug_submit.map(|email| UpstreamDatum::BugSubmit(format!("mailto:{email}"))),
+        ];
+
+        let mut metadata = UpstreamMetadata::default();
+        for datum in data.into_iter().flatten() {
+            metadata.insert(UpstreamDatumWithMetadata {
+                datum,
+                certainty: Some(Certainty::Certain),
+                origin: None,
+            });
+        }
+        metadata
+    }
+}
+
+/// Loads the latest release of a CPAN distribution from the MetaCPAN API
+pub async fn load_cpan_data(distribution: &str) -> Result<CpanRelease, ProviderError> {
+    let url: url::Url = format!("https://fastapi.metacpan.org/v1/release/{distribution}")
         .parse()
-        .map_err(|e: url::ParseError| crate::ProviderError::Other(e.to_string()))?;
+        .map_err(|e: url::ParseError| ProviderError::Other(e.to_string()))?;
 
     let data = crate::load_json_url(&url, None).await?;
 
-    let cpan_module: CpanModule = serde_json::from_value(data).map_err(|e| {
-        crate::ProviderError::ParseError(format!("Failed to parse CPAN data: {}", e))
-    })?;
-    Ok(Some(cpan_module))
+    serde_json::from_value(data)
+        .map_err(|e| ProviderError::ParseError(format!("Failed to parse CPAN data: {}", e)))
 }
 
-/// Retrieves upstream metadata for a Perl module from CPAN
-pub async fn remote_cpan_data(module: &str) -> Result<UpstreamMetadata, crate::ProviderError> {
-    let data = load_cpan_data(module).await?;
-
-    match data {
-        Some(data) => data.try_into(),
-        None => Ok(UpstreamMetadata::default()),
-    }
+/// Retrieves upstream metadata for a CPAN distribution, e.g. "Foo-Bar"
+pub async fn remote_cpan_data(distribution: &str) -> Result<UpstreamMetadata, ProviderError> {
+    Ok(load_cpan_data(distribution).await?.into())
 }
 
 #[cfg(test)]
@@ -635,10 +602,58 @@ resources:
     }
 
     #[test]
-    fn test_load_from_json() {
+    fn test_cpan_release() {
         let text = include_str!("../testdata/cpan.json");
-        let cpan_module: CpanModule = serde_json::from_str(text).unwrap();
+        let release: CpanRelease = serde_json::from_str(text).unwrap();
+        let metadata = UpstreamMetadata::from(release);
+        let mut data: Vec<_> = metadata.iter().map(|d| d.datum.clone()).collect();
+        data.sort_by_key(|d| d.field());
+        assert_eq!(
+            vec![
+                UpstreamDatum::Archive("CPAN".to_string()),
+                UpstreamDatum::BugDatabase(
+                    "https://rt.cpan.org/Public/Dist/Display.html?Name=Moo".to_string()
+                ),
+                UpstreamDatum::BugSubmit("mailto:bug-Moo@rt.cpan.org".to_string()),
+                UpstreamDatum::Download(
+                    "https://cpan.metacpan.org/authors/id/H/HA/HAARG/Moo-2.005005.tar.gz"
+                        .to_string()
+                ),
+                UpstreamDatum::Name("Moo".to_string()),
+                UpstreamDatum::Repository("https://github.com/moose/Moo.git".to_string()),
+                UpstreamDatum::RepositoryBrowse("https://github.com/moose/Moo".to_string()),
+                UpstreamDatum::Summary(
+                    "Minimalist Object Orientation (with Moose compatibility)".to_string()
+                ),
+                UpstreamDatum::Version("2.005005".to_string()),
+            ],
+            data
+        );
+    }
 
-        assert_eq!("Parse-Pidl-0.02", cpan_module.release);
+    #[test]
+    fn test_cpan_release_without_resources() {
+        let release: CpanRelease = serde_json::from_value(serde_json::json!({
+            "distribution": "Foo",
+            "name": "Foo-1.10",
+            "version": 1.1,
+            "abstract": null,
+            "download_url": "https://cpan.metacpan.org/Foo-1.0.tar.gz",
+        }))
+        .unwrap();
+        let metadata = UpstreamMetadata::from(release);
+        assert_eq!(None, metadata.repository());
+        assert_eq!(Some("1.10"), metadata.version());
+    }
+
+    #[test]
+    fn test_cpan_release_without_version() {
+        let release: CpanRelease = serde_json::from_value(serde_json::json!({
+            "distribution": "Foo",
+            "name": "Foo-",
+            "download_url": "https://cpan.metacpan.org/foo.tar.gz",
+        }))
+        .unwrap();
+        assert_eq!(None, release.version());
     }
 }
