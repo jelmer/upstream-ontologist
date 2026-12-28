@@ -6788,6 +6788,7 @@ dependencies = [
  "chrono",
  "clap",
  "configparser",
+ "deb822-fast",
  "debbugs",
  "debcargo",
  "debian-changelog",

@@ -4,6 +4,9 @@ pub mod arch;
 pub mod authors;
 /// Autoconf configure script metadata provider
 pub mod autoconf;
+#[cfg(feature = "r-description")]
+/// Bioconductor package index
+pub mod bioconductor;
 /// PHP Composer metadata provider
 pub mod composer_json;
 /// Debian package metadata provider
