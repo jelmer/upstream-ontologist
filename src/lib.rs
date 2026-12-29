@@ -3010,11 +3010,17 @@ const OLD_STATIC_GUESSERS: &[(&str, OldAsyncGuesser)] = &[
     ("configure", |path, settings| {
         Box::pin(async move { crate::providers::autoconf::guess_from_configure(&path, &settings) })
     }),
-    #[cfg(feature = "r-description")]
     ("DESCRIPTION", |path, settings| {
-        Box::pin(
-            async move { crate::providers::r::guess_from_r_description(&path, &settings).await },
-        )
+        Box::pin(async move {
+            if crate::providers::octave::is_octave_description(&std::fs::read_to_string(&path)?) {
+                return crate::providers::octave::guess_from_octave_description(&path, &settings)
+                    .await;
+            }
+            #[cfg(feature = "r-description")]
+            return crate::providers::r::guess_from_r_description(&path, &settings).await;
+            #[cfg(not(feature = "r-description"))]
+            Ok(vec![])
+        })
     }),
     #[cfg(feature = "cargo")]
     ("Cargo.toml", |path, settings| {
