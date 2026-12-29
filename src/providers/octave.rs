@@ -4,37 +4,15 @@ use crate::{
     vcs, Certainty, GuesserSettings, Person, ProviderError, UpstreamDatum,
     UpstreamDatumWithMetadata,
 };
-
-/// Read the fields in a DESCRIPTION file, with the names in lowercase.
-fn parse_fields(contents: &str) -> Result<Vec<(String, String)>, ProviderError> {
-    let mut fields: Vec<(String, String)> = Vec::new();
-    for line in contents.lines() {
-        if line.trim().is_empty() || line.starts_with('#') {
-            continue;
-        }
-        if line.starts_with([' ', '\t']) {
-            let (_, value) = fields.last_mut().ok_or_else(|| {
-                ProviderError::ParseError(format!("continuation without a field: {line}"))
-            })?;
-            value.push('\n');
-            value.push_str(line.trim());
-            continue;
-        }
-        let (name, value) = line
-            .split_once(':')
-            .ok_or_else(|| ProviderError::ParseError(format!("line without a field: {line}")))?;
-        fields.push((name.trim().to_lowercase(), value.trim().to_string()));
-    }
-    Ok(fields)
-}
+use deb822_fast::Deb822;
 
 /// Whether a DESCRIPTION file is for an Octave package, rather than one for R.
 ///
 /// R has the name of the package in the Package field.
 pub fn is_octave_description(contents: &str) -> bool {
-    parse_fields(contents).is_ok_and(|fields| {
-        let has_field = |field: &str| fields.iter().any(|(name, _)| name == field);
-        has_field("name") && !has_field("package")
+    contents.parse::<Deb822>().is_ok_and(|doc| {
+        let has_field = |field: &str| doc.iter().any(|p| p.get(field).is_some());
+        has_field("Name") && !has_field("Package")
     })
 }
 
@@ -44,6 +22,9 @@ pub async fn guess_from_octave_description(
     _settings: &GuesserSettings,
 ) -> Result<Vec<UpstreamDatumWithMetadata>, ProviderError> {
     let contents = std::fs::read_to_string(path)?;
+    let doc: Deb822 = contents.parse().map_err(|e| {
+        ProviderError::ParseError(format!("Failed to parse {}: {}", path.display(), e))
+    })?;
     let mut results = Vec::new();
     let mut add = |datum, certainty| {
         results.push(UpstreamDatumWithMetadata {
@@ -52,8 +33,9 @@ pub async fn guess_from_octave_description(
             origin: Some(path.into()),
         })
     };
-    for (name, value) in parse_fields(&contents)? {
-        match name.as_str() {
+    for (name, value) in doc.into_iter().flatten() {
+        let value = value.trim().to_string();
+        match name.to_ascii_lowercase().as_str() {
             "name" => add(UpstreamDatum::Name(value), Certainty::Certain),
             "version" => add(UpstreamDatum::Version(value), Certainty::Certain),
             "title" => add(

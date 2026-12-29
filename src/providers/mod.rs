@@ -39,6 +39,7 @@ pub mod nuspec;
 #[cfg(feature = "opam")]
 pub mod ocaml;
 /// Octave package metadata provider
+#[cfg(feature = "octave")]
 pub mod octave;
 /// NPM package.json metadata provider
 pub mod package_json;
