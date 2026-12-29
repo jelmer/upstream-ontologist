@@ -1,9 +1,11 @@
 use crate::{
     Certainty, Person, ProviderError, UpstreamDatum, UpstreamDatumWithMetadata, UpstreamMetadata,
 };
+use serde::Deserialize;
 use std::fs::File;
 use std::io::{BufRead, BufReader};
 use std::path::Path;
+use std::time::Duration;
 
 /// Parses lines from a Cabal file
 pub fn parse_cabal_lines(
@@ -191,6 +193,48 @@ pub async fn guess_from_hackage(
     }
 }
 
+/// The list of all packages takes a while to generate.
+const INDEX_TIMEOUT: Duration = Duration::from_secs(120);
+
+/// Number of recent downloads of a package on Hackage
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct HackageDownloads {
+    /// Package name, e.g. "aeson"
+    #[serde(rename = "packageName")]
+    pub name: String,
+    /// Downloads in the last 30 days
+    pub downloads: u64,
+}
+
+/// Load the number of recent downloads of the packages on Hackage, starting with
+/// the most popular one
+pub async fn load_hackage_downloads() -> Result<Vec<HackageDownloads>, ProviderError> {
+    let url = "https://hackage.haskell.org/packages/top".parse().unwrap();
+    let downloads = crate::load_json_url(&url, Some(INDEX_TIMEOUT)).await?;
+    serde_json::from_value(downloads)
+        .map_err(|e| ProviderError::ParseError(format!("Failed to parse Hackage downloads: {}", e)))
+}
+
+/// Versions of a package on Hackage
+#[derive(Deserialize)]
+struct HackageVersions {
+    #[serde(rename = "normal-version", default)]
+    normal: Vec<String>,
+}
+
+/// Load the versions of a package on Hackage that aren't deprecated, starting
+/// with the newest
+pub async fn load_hackage_versions(package: &str) -> Result<Vec<String>, ProviderError> {
+    let url = format!("https://hackage.haskell.org/package/{}/preferred", package)
+        .parse()
+        .unwrap();
+    let versions = crate::load_json_url(&url, None).await?;
+    let versions: HackageVersions = serde_json::from_value(versions).map_err(|e| {
+        ProviderError::ParseError(format!("Failed to parse versions of {}: {}", package, e))
+    })?;
+    Ok(versions.normal)
+}
+
 /// Hackage (Haskell package repository) metadata provider
 pub struct Hackage;
 
@@ -321,5 +365,27 @@ source-repository head
                 )
             ]
         );
+    }
+
+    #[test]
+    fn test_parse_hackage_downloads() {
+        let downloads: Vec<HackageDownloads> =
+            serde_json::from_str(r#"[{"downloads": 716, "packageName": "aeson"}]"#).unwrap();
+        assert_eq!(
+            downloads,
+            vec![HackageDownloads {
+                name: "aeson".to_string(),
+                downloads: 716
+            }]
+        );
+    }
+
+    #[test]
+    fn test_parse_hackage_versions() {
+        let versions: HackageVersions = serde_json::from_str(
+            r#"{"deprecated-version": ["3.0"], "normal-version": ["2.1", "2.0"]}"#,
+        )
+        .unwrap();
+        assert_eq!(versions.normal, vec!["2.1", "2.0"]);
     }
 }
