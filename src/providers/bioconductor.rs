@@ -1,9 +1,8 @@
 //! Package index of the current release of [Bioconductor](https://bioconductor.org/).
 
-use crate::{HTTPJSONError, ProviderError};
+use crate::{http::load_text, ProviderError};
 use deb822_fast::{Deb822, Paragraph};
 use std::collections::{BTreeSet, HashMap};
-use std::time::Duration;
 
 /// Index with the control data of all software packages.
 const INDEX_URL: &str = "https://bioconductor.org/packages/release/bioc/VIEWS";
@@ -11,9 +10,6 @@ const INDEX_URL: &str = "https://bioconductor.org/packages/release/bioc/VIEWS";
 /// Average number of distinct IP addresses that download each package monthly.
 const DOWNLOAD_SCORES_URL: &str =
     "https://bioconductor.org/packages/stats/bioc/bioc_pkg_scores.tab";
-
-/// The index is several megabytes.
-const TIMEOUT: Duration = Duration::from_secs(120);
 
 /// Fields with the names of packages that need a package.
 const REVERSE_DEPENDENCY_FIELDS: [&str; 3] = ["dependsOnMe", "importsMe", "linksToMe"];
@@ -94,26 +90,6 @@ pub fn parse_bioconductor_download_scores(
                 })
         })
         .collect()
-}
-
-async fn load_text(url: &str) -> Result<String, HTTPJSONError> {
-    let client = crate::http::build_client()
-        .timeout(TIMEOUT)
-        .build()
-        .map_err(HTTPJSONError::HTTPError)?;
-    let response = client
-        .get(url)
-        .send()
-        .await
-        .map_err(HTTPJSONError::HTTPError)?;
-    if !response.status().is_success() {
-        return Err(HTTPJSONError::Error {
-            url: response.url().clone(),
-            status: response.status().as_u16(),
-            response: Box::new(response),
-        });
-    }
-    response.text().await.map_err(HTTPJSONError::HTTPError)
 }
 
 /// Load the index of the software packages in the current release of Bioconductor
