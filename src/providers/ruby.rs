@@ -42,12 +42,14 @@ pub async fn guess_from_gemspec(
 
     fn parse_value(value: &str) -> Result<GemValue, String> {
         let trimmed = value.trim();
+        let trimmed = trimmed.strip_suffix(".freeze").unwrap_or(trimmed);
+        if trimmed.starts_with('"') && trimmed.contains("#{") {
+            return Err(format!("Interpolated string: {}", value));
+        }
         if (trimmed.starts_with('"') && trimmed.ends_with('"'))
             || (trimmed.starts_with('\'') && trimmed.ends_with('\''))
         {
             return Ok(GemValue::String(trimmed[1..trimmed.len() - 1].to_string()));
-        } else if trimmed.starts_with('"') || trimmed.starts_with("'.freeze") {
-            return Ok(GemValue::String(trimmed[1..].to_string()));
         } else if trimmed.starts_with('[') && trimmed.ends_with(']') {
             let elements = trimmed[1..trimmed.len() - 1]
                 .split(',')
@@ -58,6 +60,9 @@ pub async fn guess_from_gemspec(
         Err(format!("Could not parse value: {}", value))
     }
 
+    // Name of the block variable; mostly "s" or "spec".
+    let mut variable = "s".to_string();
+
     for line in reader.lines().map_while(Result::ok) {
         if line.starts_with('#') {
             continue;
@@ -65,10 +70,18 @@ pub async fn guess_from_gemspec(
         if line.trim().is_empty() {
             continue;
         }
-        if line == "Gem::Specification.new do |s|\n" || line == "end\n" {
+        if let Some((_, block)) = line.split_once("Gem::Specification.new do |") {
+            variable = block.trim_end().trim_end_matches('|').to_string();
             continue;
         }
-        if let Some(line) = line.strip_prefix("  s.") {
+        if line.trim() == "end" {
+            continue;
+        }
+        let assignment = line
+            .trim_start()
+            .strip_prefix(variable.as_str())
+            .and_then(|rest| rest.strip_prefix('.'));
+        if let Some(line) = assignment {
             let (key, rawval) = match line.split_once('=') {
                 Some((key, rawval)) => (key.trim(), rawval),
                 _ => continue,
@@ -355,6 +368,36 @@ end
         assert!(result
             .iter()
             .any(|d| matches!(&d.datum, super::UpstreamDatum::Author(_))));
+    }
+
+    #[tokio::test]
+    async fn test_gemspec_block_variable() {
+        let td = tempfile::tempdir().unwrap();
+        let path = td.path().join("test.gemspec");
+        std::fs::write(
+            &path,
+            r##"require_relative "lib/foo/version"
+
+Gem::Specification.new do |spec|
+  spec.name = "foo"
+  spec.version = Foo::VERSION
+  spec.summary     = "Does foo".freeze
+  spec.description = "Does #{spec.name}"
+end
+"##,
+        )
+        .unwrap();
+        let result = super::guess_from_gemspec(&path, &super::GuesserSettings::default())
+            .await
+            .unwrap();
+        let data: Vec<_> = result.into_iter().map(|d| d.datum).collect();
+        assert_eq!(
+            data,
+            vec![
+                super::UpstreamDatum::Name("foo".to_string()),
+                super::UpstreamDatum::Summary("Does foo".to_string()),
+            ]
+        );
     }
 
     #[test]
