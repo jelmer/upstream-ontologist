@@ -17,6 +17,14 @@ pub async fn guess_from_homepage(
 fn guess_from_page(text: &str, basehref: &url::Url) -> Vec<UpstreamDatumWithMetadata> {
     let fragment = Document::from(text);
 
+    let resolve = |href: &str| match basehref.join(href) {
+        Ok(url) => Some(url.to_string()),
+        Err(e) => {
+            log::warn!("Ignoring invalid link {:?} on {}: {}", href, basehref, e);
+            None
+        }
+    };
+
     let mut result = Vec::new();
     let origin = Some(Origin::Url(basehref.clone()));
 
@@ -29,22 +37,18 @@ fn guess_from_page(text: &str, basehref: &url::Url) -> Vec<UpstreamDatumWithMeta
             for label in labels.iter().filter_map(|x| x.as_ref()) {
                 match label.to_lowercase().as_str() {
                     "github" | "git" | "repository" | "github repository" => {
-                        result.push(UpstreamDatumWithMetadata {
+                        result.extend(resolve(href).map(|url| UpstreamDatumWithMetadata {
                             origin: origin.clone(),
-                            datum: UpstreamDatum::Repository(
-                                basehref.join(href).unwrap().to_string(),
-                            ),
+                            datum: UpstreamDatum::Repository(url),
                             certainty: Some(Certainty::Possible),
-                        });
+                        }));
                     }
                     "github bug tracking" | "bug tracker" => {
-                        result.push(UpstreamDatumWithMetadata {
+                        result.extend(resolve(href).map(|url| UpstreamDatumWithMetadata {
                             origin: origin.clone(),
-                            datum: UpstreamDatum::BugDatabase(
-                                basehref.join(href).unwrap().to_string(),
-                            ),
+                            datum: UpstreamDatum::BugDatabase(url),
                             certainty: Some(Certainty::Possible),
-                        });
+                        }));
                     }
                     _ => {}
                 }
@@ -58,6 +62,24 @@ fn guess_from_page(text: &str, basehref: &url::Url) -> Vec<UpstreamDatumWithMeta
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_guess_from_page_invalid_links() {
+        let basehref = url::Url::parse("https://example.com").unwrap();
+        let text = r#"
+            <a href="https://[/">GitHub</a>
+            <a href="http://:0/">bug tracker</a>
+            <a href="/repo.git">git</a>
+        "#;
+        assert_eq!(
+            guess_from_page(text, &basehref),
+            vec![UpstreamDatumWithMetadata {
+                origin: Some(Origin::Url(basehref.clone())),
+                datum: UpstreamDatum::Repository("https://example.com/repo.git".to_string()),
+                certainty: Some(Certainty::Possible),
+            }]
+        );
+    }
 
     #[test]
     fn test_guess_from_page() {
