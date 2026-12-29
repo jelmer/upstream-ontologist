@@ -35,6 +35,13 @@ pub async fn guess_from_r_description(
             certainty: Some(Certainty::Certain),
             origin: Some(path.into()),
         });
+    } else if contents.lines().any(|line| line.starts_with("biocViews:")) {
+        // Only packages in Bioconductor need this field.
+        results.push(UpstreamDatumWithMetadata {
+            datum: UpstreamDatum::Archive("Bioconductor".to_string()),
+            certainty: Some(Certainty::Confident),
+            origin: Some(path.into()),
+        });
     }
 
     if let Some(bug_reports) = msg.bug_reports {
@@ -255,6 +262,33 @@ interface to 'libcurl' (<https://curl.haxx.se/libcurl>)."#
                     origin: Some(path.clone().into())
                 },
             ]
+        );
+    }
+
+    async fn guess_archive(contents: &str) -> Vec<UpstreamDatum> {
+        let td = tempfile::tempdir().unwrap();
+        let path = td.path().join("DESCRIPTION");
+        std::fs::write(&path, contents).unwrap();
+        guess_from_r_description(&path, &GuesserSettings::default())
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|d| d.datum)
+            .filter(|d| d.field() == "Archive")
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn test_bioc_views() {
+        let description = "Package: foo\nTitle: Foo\nVersion: 1.0\nLicense: MIT\n\
+            Description: Does foo.\n";
+        assert_eq!(
+            Vec::<UpstreamDatum>::new(),
+            guess_archive(description).await
+        );
+        assert_eq!(
+            vec![UpstreamDatum::Archive("Bioconductor".to_string())],
+            guess_archive(&format!("{description}biocViews: Software,\n  Genetics\n")).await
         );
     }
 }
