@@ -415,9 +415,19 @@ async fn consult_homepage(
         }
     };
 
+    // Homepages regularly disappear, which says nothing about the rest of the
+    // metadata.
+    let entries = match crate::homepage::guess_from_homepage(&url).await {
+        Ok(entries) => entries,
+        Err(e) => {
+            warn!("Unable to retrieve homepage {}: {}", url, e);
+            return Ok(vec![]);
+        }
+    };
+
     let mut ret = vec![];
 
-    for mut entry in crate::homepage::guess_from_homepage(&url).await? {
+    for mut entry in entries {
         entry.certainty = std::cmp::min(homepage.certainty, entry.certainty);
         ret.push(entry);
     }
@@ -615,4 +625,25 @@ pub async fn extrapolate_fields(
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn test_consult_homepage_unreachable() {
+        // Nothing listens on the port once the listener is dropped.
+        let address = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap();
+        let mut metadata = UpstreamMetadata::new();
+        metadata.insert(UpstreamDatumWithMetadata {
+            datum: UpstreamDatum::Homepage(format!("http://{}/", address)),
+            certainty: Some(Certainty::Certain),
+            origin: None,
+        });
+        assert_eq!(consult_homepage(&metadata, true).await.unwrap(), vec![]);
+    }
 }
