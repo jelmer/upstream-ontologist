@@ -1,15 +1,9 @@
 use crate::{
-    Certainty, HTTPJSONError, Person, ProviderError, UpstreamDatum, UpstreamDatumWithMetadata,
-    UpstreamMetadata,
+    Certainty, Person, ProviderError, UpstreamDatum, UpstreamDatumWithMetadata, UpstreamMetadata,
 };
-use select::document::Document;
-use select::predicate::Name;
-use serde::Deserialize;
-use std::collections::HashMap;
 use std::fs::File;
 use std::io::{BufRead, BufReader};
 use std::path::Path;
-use std::time::Duration;
 
 /// Parses lines from a Cabal file
 pub fn parse_cabal_lines(
@@ -197,97 +191,6 @@ pub async fn guess_from_hackage(
     }
 }
 
-/// Pages about all packages take a while to generate.
-const INDEX_TIMEOUT: Duration = Duration::from_secs(120);
-
-/// Number of recent downloads of a package on Hackage
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct HackageDownloads {
-    /// Package name, e.g. "aeson"
-    #[serde(rename = "packageName")]
-    pub name: String,
-    /// Downloads in the last 30 days
-    pub downloads: u64,
-}
-
-/// Load the number of recent downloads of the packages on Hackage, starting with
-/// the most popular one
-pub async fn load_hackage_downloads() -> Result<Vec<HackageDownloads>, ProviderError> {
-    let url = "https://hackage.haskell.org/packages/top".parse().unwrap();
-    let downloads = crate::load_json_url(&url, Some(INDEX_TIMEOUT)).await?;
-    serde_json::from_value(downloads)
-        .map_err(|e| ProviderError::ParseError(format!("Failed to parse Hackage downloads: {}", e)))
-}
-
-/// Versions of a package on Hackage
-#[derive(Deserialize)]
-struct HackageVersions {
-    #[serde(rename = "normal-version", default)]
-    normal: Vec<String>,
-}
-
-/// Load the versions of a package on Hackage that aren't deprecated, starting
-/// with the newest
-pub async fn load_hackage_versions(package: &str) -> Result<Vec<String>, ProviderError> {
-    let url = format!("https://hackage.haskell.org/package/{}/preferred", package)
-        .parse()
-        .unwrap();
-    let versions = crate::load_json_url(&url, None).await?;
-    let versions: HackageVersions = serde_json::from_value(versions).map_err(|e| {
-        ProviderError::ParseError(format!("Failed to parse versions of {}: {}", package, e))
-    })?;
-    Ok(versions.normal)
-}
-
-/// Parse the page of Hackage with the number of reverse dependencies.
-fn parse_hackage_reverse_dependencies(page: &str) -> Result<HashMap<String, u64>, ProviderError> {
-    let invalid = |row: &str| {
-        ProviderError::ParseError(format!("Invalid Hackage reverse dependencies: {:?}", row))
-    };
-    let document = Document::from(page);
-    let ret = document
-        .find(Name("tr"))
-        // The first row has the names of the columns.
-        .filter(|row| row.find(Name("td")).next().is_some())
-        .map(|row| {
-            let cells: Vec<String> = row.find(Name("td")).map(|cell| cell.text()).collect();
-            let [name, _total, direct] = cells.as_slice() else {
-                return Err(invalid(&row.text()));
-            };
-            // This has a link after the number.
-            let direct = direct.split_whitespace().next();
-            let direct = direct.and_then(|direct| direct.parse().ok());
-            Ok((
-                name.trim().to_string(),
-                direct.ok_or_else(|| invalid(&row.text()))?,
-            ))
-        })
-        .collect::<Result<HashMap<_, _>, _>>()?;
-    if ret.is_empty() {
-        return Err(invalid("no packages"));
-    }
-    Ok(ret)
-}
-
-/// Load the number of packages that directly depend on each package on Hackage
-///
-/// Packages without any are left out.
-pub async fn load_hackage_reverse_dependencies() -> Result<HashMap<String, u64>, ProviderError> {
-    let client = crate::http::build_client()
-        .timeout(INDEX_TIMEOUT)
-        .build()
-        .map_err(HTTPJSONError::HTTPError)?;
-    // TODO(jelmer): Use JSON once Hackage supports that for this page.
-    let response = client
-        .get("https://hackage.haskell.org/packages/reverse")
-        .send()
-        .await
-        .and_then(|response| response.error_for_status())
-        .map_err(HTTPJSONError::HTTPError)?;
-    let page = response.text().await.map_err(HTTPJSONError::HTTPError)?;
-    parse_hackage_reverse_dependencies(&page)
-}
-
 /// Hackage (Haskell package repository) metadata provider
 pub struct Hackage;
 
@@ -418,41 +321,5 @@ source-repository head
                 )
             ]
         );
-    }
-
-    #[test]
-    fn test_parse_hackage_downloads() {
-        let downloads: Vec<HackageDownloads> =
-            serde_json::from_str(r#"[{"downloads": 716, "packageName": "aeson"}]"#).unwrap();
-        assert_eq!(
-            downloads,
-            vec![HackageDownloads {
-                name: "aeson".to_string(),
-                downloads: 716
-            }]
-        );
-    }
-
-    #[test]
-    fn test_parse_hackage_versions() {
-        let versions: HackageVersions = serde_json::from_str(
-            r#"{"deprecated-version": ["3.0"], "normal-version": ["2.1", "2.0"]}"#,
-        )
-        .unwrap();
-        assert_eq!(versions.normal, vec!["2.1", "2.0"]);
-    }
-
-    #[test]
-    fn test_parse_hackage_reverse_dependencies() {
-        let page = "<table><tr><th>Package name</th><th>Total</th><th>Direct</th></tr>\
-            <tr><td><a href=\"/package/aeson\">aeson</a></td>\
-            <td>9298 (<a href=\"/package/aeson/reverse/verbose\">view</a>)</td>\
-            <td>3094 (<a href=\"/package/aeson/reverse\">view</a>)</td></tr></table>";
-        assert_eq!(
-            parse_hackage_reverse_dependencies(page).unwrap(),
-            HashMap::from([("aeson".to_string(), 3094)])
-        );
-        assert!(parse_hackage_reverse_dependencies("<p>Error</p>").is_err());
-        assert!(parse_hackage_reverse_dependencies("<tr><td>aeson</td></tr>").is_err());
     }
 }
