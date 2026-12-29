@@ -4,6 +4,8 @@ use crate::{
     vcs, Certainty, GuesserSettings, Person, ProviderError, UpstreamDatum,
     UpstreamDatumWithMetadata,
 };
+use serde::Deserialize;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Read the fields in a DESCRIPTION file, with the names in lowercase.
 fn parse_fields(contents: &str) -> Result<Vec<(String, String)>, ProviderError> {
@@ -83,6 +85,73 @@ pub async fn guess_from_octave_description(
     Ok(results)
 }
 
+/// Index of [Octave packages](https://packages.octave.org/).
+const INDEX_URL: &str = "https://gnu-octave.github.io/packages/packages.json";
+
+/// A package in the index of Octave packages
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct OctavePackage {
+    /// Links to e.g. the repository
+    #[serde(default)]
+    pub links: Vec<OctaveLink>,
+    /// Releases, starting with the newest
+    pub versions: Vec<OctaveRelease>,
+}
+
+/// A link of a package in the index of Octave packages
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct OctaveLink {
+    /// What this links to, e.g. "repository"
+    pub label: String,
+    /// The URL, if there is one
+    pub url: Option<String>,
+}
+
+/// A release in the index of Octave packages
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct OctaveRelease {
+    /// Version, or e.g. "dev" for the development version
+    pub id: String,
+    /// Dependencies, with their versions, e.g. "octave (>= 7.0.0)"
+    #[serde(default)]
+    pub depends: Vec<String>,
+}
+
+impl OctaveRelease {
+    /// Names of the dependencies
+    ///
+    /// This includes Octave itself.
+    pub fn dependencies(&self) -> BTreeSet<&str> {
+        self.depends
+            .iter()
+            .filter_map(|dependency| dependency.split([' ', '(']).next())
+            .filter(|name| !name.is_empty())
+            .collect()
+    }
+}
+
+impl OctavePackage {
+    /// The latest release that isn't a development version
+    pub fn latest_release(&self) -> Option<&OctaveRelease> {
+        let is_stable = |id: &str| id.chars().all(|c| c.is_ascii_digit() || c == '.');
+        self.versions.iter().find(|release| is_stable(&release.id))
+    }
+
+    /// URL of the repository
+    pub fn repository(&self) -> Option<&str> {
+        let link = self.links.iter().find(|link| link.label == "repository")?;
+        link.url.as_deref()
+    }
+}
+
+/// Load the index of Octave packages, by name
+pub async fn load_octave_index() -> Result<BTreeMap<String, OctavePackage>, ProviderError> {
+    let url = INDEX_URL.parse().unwrap();
+    let index = crate::load_json_url(&url, None).await?;
+    serde_json::from_value(index)
+        .map_err(|e| ProviderError::ParseError(format!("Failed to parse Octave index: {}", e)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -121,6 +190,34 @@ mod tests {
                 UpstreamDatum::Homepage("https://example.com/tablicious".to_string()),
             ],
             data.into_iter().map(|d| d.datum).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn test_index() {
+        let index: BTreeMap<String, OctavePackage> = serde_json::from_value(serde_json::json!({
+            "foo": {
+                "description": "Foo",
+                "links": [
+                    {"icon": "far fa-copyright", "label": "GPL-3.0-or-later", "url": null},
+                    {"icon": "fas fa-code-branch", "label": "repository",
+                     "url": "https://github.com/example/foo"},
+                ],
+                "versions": [
+                    {"id": "dev", "depends": []},
+                    {"id": "1.2.0", "depends": ["octave (>= 7.0.0)", "pkg", "io(>=2)"]},
+                    {"id": "1.1.0"},
+                ],
+            },
+        }))
+        .unwrap();
+        let foo = &index["foo"];
+        assert_eq!(foo.repository(), Some("https://github.com/example/foo"));
+        let release = foo.latest_release().unwrap();
+        assert_eq!(release.id, "1.2.0");
+        assert_eq!(
+            release.dependencies(),
+            BTreeSet::from(["io", "octave", "pkg"])
         );
     }
 }
