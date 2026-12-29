@@ -9,6 +9,9 @@ pub mod autoconf;
 pub mod bioconductor;
 /// PHP Composer metadata provider
 pub mod composer_json;
+#[cfg(feature = "r-description")]
+/// CRAN package index
+pub mod cran;
 /// Debian package metadata provider
 pub mod debian;
 /// DOAP (Description of a Project) metadata provider
