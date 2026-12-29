@@ -1179,7 +1179,7 @@ pub struct PypiProjectInfo {
     /// Download statistics
     pub downloads: HashMap<String, isize>,
     /// Whether the project uses dynamic metadata
-    pub dynamic: Option<bool>,
+    pub dynamic: Option<Vec<String>>,
     /// Project homepage URL
     pub home_page: Option<String>,
     /// Package keywords
@@ -1201,7 +1201,7 @@ pub struct PypiProjectInfo {
     /// Additional project URLs
     pub project_urls: Option<HashMap<String, String>>,
     /// Whether the package provides extras
-    pub provides_extra: Option<bool>,
+    pub provides_extra: Option<Vec<String>>,
     /// Current release URL
     pub release_url: String,
     /// Distribution requirements
@@ -1209,7 +1209,7 @@ pub struct PypiProjectInfo {
     /// Required Python version
     pub requires_python: Option<String>,
     /// Package summary
-    pub summary: String,
+    pub summary: Option<String>,
     /// Package version
     pub version: String,
     /// Whether the release is yanked
@@ -1233,7 +1233,7 @@ pub struct Digests {
 #[derive(Deserialize)]
 pub struct PypiRelease {
     /// Release comment text
-    pub comment_text: String,
+    pub comment_text: Option<String>,
     /// Cryptographic digests for this release
     pub digests: Digests,
     /// Number of downloads
@@ -1268,7 +1268,7 @@ pub struct PypiRelease {
 #[derive(Deserialize)]
 pub struct PypiUrl {
     /// Comment text for this URL
-    pub comment_text: String,
+    pub comment_text: Option<String>,
     /// Cryptographic digests for this URL
     pub digests: Digests,
     /// Filename for this URL
@@ -1295,6 +1295,27 @@ pub struct PypiUrl {
     pub yanked_reason: Option<String>,
 }
 
+/// Known vulnerability in a PyPI release
+#[derive(Deserialize)]
+pub struct PypiVulnerability {
+    /// Identifier in the database that the vulnerability comes from
+    pub id: String,
+    /// Other identifiers, such as CVE numbers
+    pub aliases: Vec<String>,
+    /// Description of the vulnerability
+    pub details: String,
+    /// Versions that the vulnerability is fixed in
+    pub fixed_in: Vec<String>,
+    /// Page about the vulnerability
+    pub link: Option<String>,
+    /// Name of the database that the vulnerability comes from
+    pub source: String,
+    /// Summary of the vulnerability
+    pub summary: Option<String>,
+    /// When the vulnerability was withdrawn, if it was
+    pub withdrawn: Option<String>,
+}
+
 /// Complete PyPI project metadata
 #[derive(Deserialize)]
 pub struct PypiProject {
@@ -1307,7 +1328,7 @@ pub struct PypiProject {
     /// URLs for the current release
     pub urls: Vec<PypiUrl>,
     /// Known security vulnerabilities
-    pub vulnerabilities: Vec<String>,
+    pub vulnerabilities: Vec<PypiVulnerability>,
 }
 
 impl TryInto<UpstreamMetadata> for PypiProject {
@@ -1400,11 +1421,13 @@ impl TryInto<UpstreamMetadata> for PypiProject {
             }
         }
 
-        metadata.insert(UpstreamDatumWithMetadata {
-            datum: UpstreamDatum::Summary(self.info.summary),
-            certainty: Some(Certainty::Certain),
-            origin: None,
-        });
+        if let Some(summary) = self.info.summary {
+            metadata.insert(UpstreamDatumWithMetadata {
+                datum: UpstreamDatum::Summary(summary),
+                certainty: Some(Certainty::Certain),
+                origin: None,
+            });
+        }
 
         Ok(metadata)
     }
@@ -1473,6 +1496,61 @@ mod pypi_tests {
         let pypi_data: PypiProject = serde_json::from_str(data).unwrap();
 
         assert_eq!(pypi_data.info.name, "merge3");
+    }
+
+    #[test]
+    fn test_parse_project() {
+        let project: PypiProject = serde_json::from_value(serde_json::json!({
+            "info": {
+                "classifiers": [],
+                "description": "",
+                "downloads": {"last_day": -1, "last_month": -1, "last_week": -1},
+                "dynamic": ["License-File"],
+                "name": "foo",
+                "package_url": "https://pypi.org/project/foo/",
+                "project_url": "https://pypi.org/project/foo/",
+                "provides_extra": ["crt"],
+                "release_url": "https://pypi.org/project/foo/1.0/",
+                "summary": null,
+                "version": "1.0",
+                "yanked": false
+            },
+            "last_serial": 1,
+            "releases": {},
+            "urls": [{
+                "comment_text": null,
+                "digests": {"md5": "", "sha256": "", "blake2b_256": ""},
+                "filename": "foo-1.0.tar.gz",
+                "has_sig": false,
+                "packagetype": "sdist",
+                "python_version": "source",
+                "size": 1,
+                "upload_time": "2026-01-01T00:00:00",
+                "upload_time_iso_8601": "2026-01-01T00:00:00Z",
+                "url": "https://files.pythonhosted.org/foo-1.0.tar.gz",
+                "yanked": false
+            }],
+            "vulnerabilities": [{
+                "aliases": ["CVE-2024-22195"],
+                "details": "Details",
+                "fixed_in": ["3.1.3"],
+                "id": "GHSA-h5c8-rqwp-cp95",
+                "link": "https://osv.dev/vulnerability/GHSA-h5c8-rqwp-cp95",
+                "source": "osv",
+                "summary": null,
+                "withdrawn": null
+            }]
+        }))
+        .unwrap();
+        assert_eq!(project.info.provides_extra, Some(vec!["crt".to_string()]));
+        assert_eq!(project.info.dynamic, Some(vec!["License-File".to_string()]));
+        assert_eq!(project.urls[0].comment_text, None);
+        assert_eq!(project.vulnerabilities[0].aliases, ["CVE-2024-22195"]);
+        assert_eq!(project.vulnerabilities[0].fixed_in, ["3.1.3"]);
+
+        let metadata: UpstreamMetadata = project.try_into().unwrap();
+        assert_eq!(metadata.name(), Some("foo"));
+        assert_eq!(metadata.summary(), None);
     }
 }
 
