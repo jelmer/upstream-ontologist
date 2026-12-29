@@ -6,7 +6,7 @@ pub fn parse_repology_name(name: &str) -> Option<(&str, &str)> {
     Some((family, name))
 }
 
-fn perl_name_to_module(name: &str) -> String {
+fn perl_name_to_distribution(name: &str) -> String {
     name.split('-')
         .map(|x| {
             let mut x = x.chars();
@@ -17,7 +17,7 @@ fn perl_name_to_module(name: &str) -> String {
                 .collect::<String>()
         })
         .collect::<Vec<String>>()
-        .join("::")
+        .join("-")
 }
 
 /// Find upstream metadata for a package from Repology
@@ -30,7 +30,7 @@ pub async fn find_upstream_from_repology(name: &str) -> Result<UpstreamMetadata,
         "go" => crate::providers::go::remote_go_metadata(name),
         "ruby" => crate::providers::ruby::remote_rubygem_metadata(name).await,
         "node" => crate::providers::node::remote_npm_metadata(name).await,
-        "perl" => crate::providers::perl::remote_cpan_data(&perl_name_to_module(name)).await,
+        "perl" => crate::providers::perl::remote_cpan_data(&perl_name_to_distribution(name)).await,
         "rust" => crate::providers::rust::remote_crate_data(name).await,
         "haskell" => crate::providers::haskell::remote_hackage_data(name).await,
         "apmod" => Ok(UpstreamMetadata::new()),
