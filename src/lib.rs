@@ -3086,6 +3086,21 @@ const OLD_STATIC_GUESSERS: &[(&str, OldAsyncGuesser)] = &[
     }),
 ];
 
+/// Languages that READMEs are commonly translated to.
+const README_LANGUAGES: &[&str] = &[
+    "ar", "bn", "ca", "cn", "cs", "da", "de", "el", "es", "fa", "fi", "fr", "he", "hi", "hu", "id",
+    "it", "ja", "jp", "ko", "kr", "nl", "pl", "pt", "ro", "ru", "sv", "th", "tr", "tw", "uk", "ur",
+    "vi", "zh",
+];
+
+/// Whether this is a README in another language than English, e.g. README.zh-CN.md.
+fn is_translated_readme(filename: &str) -> bool {
+    let filename = filename.to_lowercase();
+    regex!(r"^readme[._-]([a-z]{2})(?:[_-][a-z]+)?\.[a-z]+$")
+        .captures(&filename)
+        .is_some_and(|captures| README_LANGUAGES.contains(&&captures[1]))
+}
+
 fn find_guessers(path: &std::path::Path, settings: &GuesserSettings) -> Vec<Box<dyn Guesser>> {
     let mut candidates: Vec<Box<dyn Guesser>> = Vec::new();
 
@@ -3299,7 +3314,7 @@ fn find_guessers(path: &std::path::Path, settings: &GuesserSettings) -> Vec<Box<
         );
     }
 
-    let readme_filenames = std::fs::read_dir(&path)
+    let mut readme_filenames = std::fs::read_dir(&path)
         .unwrap()
         .filter_map(|entry| {
             let entry = entry.unwrap();
@@ -3311,7 +3326,7 @@ fn find_guessers(path: &std::path::Path, settings: &GuesserSettings) -> Vec<Box<
                 return None;
             }
 
-            if filename.ends_with('~') {
+            if filename.ends_with('~') || is_translated_readme(&filename) {
                 return None;
             }
 
@@ -3329,6 +3344,15 @@ fn find_guessers(path: &std::path::Path, settings: &GuesserSettings) -> Vec<Box<
             Some(entry.file_name())
         })
         .collect::<Vec<_>>();
+    // The order of directory entries differs between file systems. READMEs are the
+    // most likely to describe the project.
+    readme_filenames.sort_by_key(|filename| {
+        let is_readme = filename
+            .to_string_lossy()
+            .to_lowercase()
+            .starts_with("readme");
+        (!is_readme, filename.clone())
+    });
 
     for filename in readme_filenames {
         candidates.push(Box::new(PathGuesser {
@@ -4331,6 +4355,22 @@ mod tests {
                 .unwrap(),
             Url::parse("https://sourceforge.net/p/dulwich/bugs").unwrap()
         );
+    }
+
+    #[test]
+    fn test_is_translated_readme() {
+        for name in ["README.ar.md", "README_zh-CN.md", "readme-pt_br.rst"] {
+            assert!(is_translated_readme(name), "{}", name);
+        }
+        for name in [
+            "README",
+            "README.md",
+            "README.en.md",
+            "README-js.md",
+            "README.it",
+        ] {
+            assert!(!is_translated_readme(name), "{}", name);
+        }
     }
 
     #[test]

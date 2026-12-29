@@ -755,11 +755,23 @@ fn skip_paragraph_block(para: &Node) -> (bool, Vec<UpstreamDatumWithMetadata>) {
         }
     }
 
-    if render(para).is_empty() {
+    if render(para).is_empty() || is_link_list(para) {
         return (true, extra_metadata);
     }
 
     (false, vec![])
+}
+
+/// Whether a paragraph just has links with separators, like a table of contents
+/// or a list of translations. The item for the current page can be in bold.
+fn is_link_list(para: &Node) -> bool {
+    let (items, separators): (Vec<_>, Vec<_>) = para
+        .children()
+        .partition(|child| matches!(child.name(), Some("a" | "b" | "strong")));
+    items.iter().filter(|item| item.name() == Some("a")).count() > 1
+        && !separators
+            .iter()
+            .any(|separator| separator.text().contains(char::is_alphanumeric))
 }
 
 fn render(el: &Node) -> String {
@@ -1170,6 +1182,19 @@ This is a test of RST to HTML conversion."#;
     fn test_rst_to_html_invalid() {
         let rst = ".. image:: foo.png\n   :align: sideways\n";
         assert!(rst_to_html(rst).is_err());
+    }
+
+    #[test]
+    fn test_link_lists_are_not_descriptions() {
+        let readme = "# Foo\n\n\
+            <p><strong>English</strong> | <a href=\"README.zh.md\">Chinese</a> | \
+            <a href=\"README.ar.md\">Arabic</a></p>\n\n\
+            [Usage](#usage) | [*License*](#license)\n\n\
+            Foo uses [bar](https://example.com/bar) and [baz](https://example.com/baz).\n";
+        assert_eq!(
+            description_from_readme_md(readme).unwrap().0.as_deref(),
+            Some("Foo uses bar and baz.\n")
+        );
     }
 
     #[test]

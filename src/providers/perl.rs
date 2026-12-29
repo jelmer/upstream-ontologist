@@ -563,6 +563,33 @@ pub async fn remote_cpan_data(distribution: &str) -> Result<UpstreamMetadata, Pr
     Ok(load_cpan_data(distribution).await?.into())
 }
 
+/// How many other distributions are downstream of a CPAN distribution
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+pub struct CpanRiver {
+    /// Distributions that depend on it directly
+    pub immediate: u64,
+    /// Distributions that depend on it, directly or indirectly
+    pub total: u64,
+}
+
+/// A CPAN distribution
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+pub struct CpanDistribution {
+    /// Distribution name, e.g. "Foo-Bar"
+    pub name: String,
+    /// What is downstream, if known
+    pub river: Option<CpanRiver>,
+}
+
+/// Loads information about a CPAN distribution from the MetaCPAN API
+pub async fn load_cpan_distribution(distribution: &str) -> Result<CpanDistribution, ProviderError> {
+    let url: url::Url = format!("https://fastapi.metacpan.org/v1/distribution/{distribution}")
+        .parse()
+        .map_err(|e: url::ParseError| ProviderError::Other(e.to_string()))?;
+    serde_json::from_value(crate::load_json_url(&url, None).await?)
+        .map_err(|e| ProviderError::ParseError(format!("Failed to parse CPAN data: {}", e)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -655,5 +682,24 @@ resources:
         }))
         .unwrap();
         assert_eq!(None, release.version());
+    }
+
+    #[test]
+    fn test_parse_cpan_distribution() {
+        let parse = |data| serde_json::from_value::<CpanDistribution>(data).unwrap();
+        assert_eq!(
+            parse(serde_json::json!({
+                "name": "Moose",
+                "river": {"bucket": 1, "immediate": 3, "total": 4},
+            })),
+            CpanDistribution {
+                name: "Moose".to_string(),
+                river: Some(CpanRiver {
+                    immediate: 3,
+                    total: 4
+                }),
+            }
+        );
+        assert_eq!(parse(serde_json::json!({"name": "Foo-Bar"})).river, None);
     }
 }
