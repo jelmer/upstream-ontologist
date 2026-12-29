@@ -563,6 +563,74 @@ pub async fn remote_cpan_data(distribution: &str) -> Result<UpstreamMetadata, Pr
     Ok(load_cpan_data(distribution).await?.into())
 }
 
+/// How many other distributions are downstream of a CPAN distribution
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+pub struct CpanRiver {
+    /// Distributions that depend on it directly
+    pub immediate: u64,
+    /// Distributions that depend on it, directly or indirectly
+    pub total: u64,
+}
+
+/// A CPAN distribution
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+pub struct CpanDistribution {
+    /// Distribution name, e.g. "Foo-Bar"
+    pub name: String,
+    /// What is downstream, if known
+    pub river: Option<CpanRiver>,
+}
+
+fn parse_cpan_search(data: serde_json::Value) -> Result<Vec<CpanDistribution>, ProviderError> {
+    #[derive(serde::Deserialize)]
+    struct SearchResult {
+        hits: Hits,
+    }
+
+    #[derive(serde::Deserialize)]
+    struct Hits {
+        hits: Vec<Hit>,
+    }
+
+    #[derive(serde::Deserialize)]
+    struct Hit {
+        #[serde(rename = "_source")]
+        distribution: CpanDistribution,
+    }
+
+    let result: SearchResult = serde_json::from_value(data)
+        .map_err(|e| ProviderError::ParseError(format!("Failed to parse CPAN data: {}", e)))?;
+    Ok(result
+        .hits
+        .hits
+        .into_iter()
+        .map(|hit| hit.distribution)
+        .collect())
+}
+
+/// Loads information about a CPAN distribution from the MetaCPAN API
+pub async fn load_cpan_distribution(distribution: &str) -> Result<CpanDistribution, ProviderError> {
+    let url: url::Url = format!("https://fastapi.metacpan.org/v1/distribution/{distribution}")
+        .parse()
+        .map_err(|e: url::ParseError| ProviderError::Other(e.to_string()))?;
+    serde_json::from_value(crate::load_json_url(&url, None).await?)
+        .map_err(|e| ProviderError::ParseError(format!("Failed to parse CPAN data: {}", e)))
+}
+
+/// Loads the CPAN distributions that most others depend on, starting with the
+/// one that has the most
+pub async fn load_top_cpan_distributions(
+    limit: u32,
+) -> Result<Vec<CpanDistribution>, ProviderError> {
+    let url: url::Url = format!(
+        "https://fastapi.metacpan.org/v1/distribution/_search\
+         ?size={limit}&sort=river.total:desc&_source=name,river"
+    )
+    .parse()
+    .map_err(|e: url::ParseError| ProviderError::Other(e.to_string()))?;
+    parse_cpan_search(crate::load_json_url(&url, None).await?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -655,5 +723,35 @@ resources:
         }))
         .unwrap();
         assert_eq!(None, release.version());
+    }
+
+    #[test]
+    fn test_parse_cpan_search() {
+        let data = serde_json::json!({
+            "hits": {
+                "total": 2,
+                "hits": [
+                    {"_source": {"name": "Moose", "river": {"immediate": 3, "total": 4}}},
+                    {"_source": {"name": "Foo-Bar"}},
+                ],
+            },
+        });
+        assert_eq!(
+            parse_cpan_search(data).unwrap(),
+            vec![
+                CpanDistribution {
+                    name: "Moose".to_string(),
+                    river: Some(CpanRiver {
+                        immediate: 3,
+                        total: 4
+                    }),
+                },
+                CpanDistribution {
+                    name: "Foo-Bar".to_string(),
+                    river: None,
+                },
+            ]
+        );
+        assert!(parse_cpan_search(serde_json::json!({"message": "error"})).is_err());
     }
 }
