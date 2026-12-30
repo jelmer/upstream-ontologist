@@ -121,7 +121,14 @@ pub fn guess_from_dist_ini(
     path: &Path,
     _settings: &GuesserSettings,
 ) -> std::result::Result<Vec<UpstreamDatumWithMetadata>, ProviderError> {
-    let parser = ini::Ini::load_from_file(path)
+    // Options for Dist::Zilla itself, such as the minimum ":version" of a plugin, aren't
+    // supported by the parser, which sees the colon as a separator.
+    let contents: String = std::fs::read_to_string(path)?
+        .lines()
+        .filter(|line| !line.trim_start().starts_with(':'))
+        .flat_map(|line| [line, "\n"])
+        .collect();
+    let parser = ini::Ini::load_from_str(&contents)
         .map_err(|e| ProviderError::ParseError(format!("Error parsing dist.ini: {}", e)))?;
 
     let dist_name = parser
@@ -593,6 +600,33 @@ pub async fn load_cpan_distribution(distribution: &str) -> Result<CpanDistributi
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "dist-ini")]
+    #[test]
+    fn test_guess_from_dist_ini_plugin_version() {
+        let td = tempfile::tempdir().unwrap();
+        let path = td.path().join("dist.ini");
+        std::fs::write(
+            &path,
+            "version=0.341
+
+name=IPC-System-Options
+
+[@Filter]
+bundle=@Author::PERLANCAR
+:version=0.606
+",
+        )
+        .unwrap();
+        let data = guess_from_dist_ini(&path, &GuesserSettings::default()).unwrap();
+        assert_eq!(
+            data.into_iter().map(|d| d.datum).collect::<Vec<_>>(),
+            vec![
+                UpstreamDatum::Name("IPC-System-Options".to_string()),
+                UpstreamDatum::Version("0.341".to_string()),
+            ]
+        );
+    }
 
     #[test]
     fn test_meta_yml_resources_wrong_types() {
