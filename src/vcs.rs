@@ -737,8 +737,9 @@ pub async fn canonical_git_repo_url(repo_url: &Url, net_access: Option<bool>) ->
         if (is_gitlab_site(hostname, net_access).await || hostname == "github.com")
             && !repo_url.path().ends_with(".git")
         {
+            let path = repo_url.path().trim_end_matches('/');
             let mut url = repo_url.clone();
-            url.set_path(&(url.path().to_owned() + ".git"));
+            url.set_path(&format!("{}.git", path.trim_end_matches(".git")));
             return Some(url);
         }
     }
@@ -1422,6 +1423,19 @@ mod tests {
     async fn test_canonicalize_github() {
         use super::canonical_git_repo_url;
         use url::Url;
+        for url in [
+            "https://github.com/jelmer/example/",
+            "https://github.com/jelmer/example.git/",
+        ] {
+            assert_eq!(
+                Some(
+                    "https://github.com/jelmer/example.git"
+                        .parse::<Url>()
+                        .unwrap()
+                ),
+                canonical_git_repo_url(&url.parse::<Url>().unwrap(), Some(false)).await
+            );
+        }
         assert_eq!(
             Some(
                 "https://github.com/jelmer/example.git"
