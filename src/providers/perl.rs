@@ -115,103 +115,267 @@ pub fn guess_from_perl_dist_name(
     }
 }
 
-#[cfg(feature = "dist-ini")]
+/// Error returned when parsing a Dist::Zilla `dist.ini` file fails.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DistIniParseError {
+    /// 1-based line number where the error occurred.
+    pub line: usize,
+    /// Description of the syntax error.
+    pub message: String,
+}
+
+impl std::fmt::Display for DistIniParseError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "line {}: {}", self.line, self.message)
+    }
+}
+
+impl std::error::Error for DistIniParseError {}
+
+/// A section in a Dist::Zilla `dist.ini` file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DistIniSection {
+    /// Plugin or bundle moniker (the part before `/` in `[Package / Name]`).
+    pub package: String,
+    /// Section name (the part after `/`, or the package moniker if omitted).
+    pub name: String,
+    /// Key-value properties in order of appearance.
+    pub properties: Vec<(String, String)>,
+}
+
+impl DistIniSection {
+    /// Returns the last value for `key` in this section, if present.
+    pub fn get(&self, key: &str) -> Option<&str> {
+        self.properties
+            .iter()
+            .rev()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.as_str())
+    }
+
+    /// Returns all values for `key` in this section in order of appearance.
+    pub fn get_all<'a>(&'a self, key: &'a str) -> impl Iterator<Item = &'a str> {
+        self.properties
+            .iter()
+            .filter(move |(k, _)| k == key)
+            .map(|(_, v)| v.as_str())
+    }
+}
+
+/// Parsed Dist::Zilla `dist.ini` file.
+///
+/// Follows the `Config::INI::Reader` and `Config::MVP::Reader::INI` syntax used
+/// by Perl's Dist::Zilla: `;` comments, `=` as the only assignment delimiter,
+/// literal values without quote stripping or backslash escapes, `[Package]` and
+/// `[Package / Name]` section headers, and repeated keys.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DistIni {
+    /// Properties in the root section before the first `[section]` header.
+    pub root: Vec<(String, String)>,
+    /// Plugin and bundle sections in order of appearance.
+    pub sections: Vec<DistIniSection>,
+}
+
+impl DistIni {
+    /// Parses `dist.ini` contents.
+    pub fn parse(input: &str) -> std::result::Result<Self, DistIniParseError> {
+        let input = input.strip_prefix('\u{feff}').unwrap_or(input);
+        let mut root = Vec::new();
+        let mut sections: Vec<DistIniSection> = Vec::new();
+
+        for (idx, raw_line) in input.lines().enumerate() {
+            let line_no = idx + 1;
+            let without_comment = match raw_line.split_once(';') {
+                Some((before, _)) => before,
+                None => raw_line,
+            };
+            let line = without_comment.trim();
+
+            if line.is_empty() {
+                continue;
+            }
+
+            if let Some(inner) = line.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+                let inner = inner.trim();
+                if inner.is_empty() {
+                    return Err(DistIniParseError {
+                        line: line_no,
+                        message: "empty section header".to_string(),
+                    });
+                }
+                let (package, name) = match inner.split_once('/') {
+                    Some((pkg, name)) => {
+                        let pkg = pkg.trim();
+                        if pkg.is_empty() {
+                            return Err(DistIniParseError {
+                                line: line_no,
+                                message: "empty package in section header".to_string(),
+                            });
+                        }
+                        let name = name.trim();
+                        let name = if name.is_empty() { pkg } else { name };
+                        (pkg.to_string(), name.to_string())
+                    }
+                    None => (inner.to_string(), inner.to_string()),
+                };
+                sections.push(DistIniSection {
+                    package,
+                    name,
+                    properties: Vec::new(),
+                });
+                continue;
+            }
+
+            if let Some((key, value)) = line.split_once('=') {
+                let key = key.trim();
+                let value = value.trim();
+                if key.is_empty() {
+                    return Err(DistIniParseError {
+                        line: line_no,
+                        message: "empty property name".to_string(),
+                    });
+                }
+                let entry = (key.to_string(), value.to_string());
+                match sections.last_mut() {
+                    Some(section) => section.properties.push(entry),
+                    None => root.push(entry),
+                }
+                continue;
+            }
+
+            return Err(DistIniParseError {
+                line: line_no,
+                message: format!("syntax error: {:?}", raw_line),
+            });
+        }
+
+        Ok(Self { root, sections })
+    }
+
+    /// Returns the last value for `key` in the root section, if present.
+    pub fn get(&self, key: &str) -> Option<&str> {
+        self.root
+            .iter()
+            .rev()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.as_str())
+    }
+
+    /// Returns all values for `key` in the root section in order of appearance.
+    pub fn get_all<'a>(&'a self, key: &'a str) -> impl Iterator<Item = &'a str> {
+        self.root
+            .iter()
+            .filter(move |(k, _)| k == key)
+            .map(|(_, v)| v.as_str())
+    }
+
+    /// Returns all sections matching `package`.
+    pub fn sections_by_package<'a>(
+        &'a self,
+        package: &'a str,
+    ) -> impl Iterator<Item = &'a DistIniSection> {
+        self.sections.iter().filter(move |s| s.package == package)
+    }
+
+    /// Returns the last value for `key` in sections matching `package`.
+    pub fn get_from_package(&self, package: &str, key: &str) -> Option<&str> {
+        self.sections
+            .iter()
+            .rev()
+            .filter(|s| s.package == package)
+            .find_map(|s| s.get(key))
+    }
+}
+
+impl std::str::FromStr for DistIni {
+    type Err = DistIniParseError;
+
+    fn from_str(s: &str) -> std::result::Result<Self, Self::Err> {
+        Self::parse(s)
+    }
+}
+
 /// Extracts upstream metadata from Dist::Zilla dist.ini file
 pub fn guess_from_dist_ini(
     path: &Path,
     _settings: &GuesserSettings,
 ) -> std::result::Result<Vec<UpstreamDatumWithMetadata>, ProviderError> {
-    let parser = ini::Ini::load_from_file(path)
+    let contents = std::fs::read_to_string(path)?;
+    let parser = DistIni::parse(&contents)
         .map_err(|e| ProviderError::ParseError(format!("Error parsing dist.ini: {}", e)))?;
 
-    let dist_name = parser
-        .get_from::<&str>(None, "name")
-        .map(|name| UpstreamDatumWithMetadata {
-            datum: UpstreamDatum::Name(name.to_string()),
-            certainty: Some(Certainty::Certain),
-            origin: Some(path.into()),
-        });
-
-    let version =
+    let meta_resource = |key: &str| {
         parser
-            .get_from::<&str>(None, "version")
-            .map(|version| UpstreamDatumWithMetadata {
-                datum: UpstreamDatum::Version(version.to_string()),
-                certainty: Some(Certainty::Certain),
-                origin: Some(path.into()),
-            });
-
-    let summary =
-        parser
-            .get_from::<&str>(None, "abstract")
-            .map(|summary| UpstreamDatumWithMetadata {
-                datum: UpstreamDatum::Summary(summary.to_string()),
-                certainty: Some(Certainty::Certain),
-                origin: Some(path.into()),
-            });
-
-    let bug_database = parser
-        .get_from(Some("MetaResources"), "bugtracker.web")
-        .map(|bugtracker| UpstreamDatumWithMetadata {
-            datum: UpstreamDatum::BugDatabase(bugtracker.to_string()),
-            certainty: Some(Certainty::Certain),
-            origin: Some(path.into()),
-        });
-
-    let repository = parser
-        .get_from(Some("MetaResources"), "repository.url")
-        .map(|repository| UpstreamDatumWithMetadata {
-            datum: UpstreamDatum::Repository(repository.to_string()),
-            certainty: Some(Certainty::Certain),
-            origin: Some(path.into()),
-        });
-
-    let license =
-        parser
-            .get_from::<&str>(None, "license")
-            .map(|license| UpstreamDatumWithMetadata {
-                datum: UpstreamDatum::License(license.to_string()),
-                certainty: Some(Certainty::Certain),
-                origin: Some(path.into()),
-            });
-
-    let copyright = match (
-        parser.get_from::<&str>(None, "copyright_year"),
-        parser.get_from::<&str>(None, "copyright_holder"),
-    ) {
-        (Some(year), Some(holder)) => Some(UpstreamDatumWithMetadata {
-            datum: UpstreamDatum::Copyright(format!("{} {}", year, holder)),
-            certainty: Some(Certainty::Certain),
-            origin: Some(path.into()),
-        }),
-        _ => None,
+            .sections
+            .iter()
+            .rev()
+            .filter(|s| {
+                s.package == "MetaResources" || s.package == "=Dist::Zilla::Plugin::MetaResources"
+            })
+            .find_map(|s| s.get(key))
     };
 
     let mut upstream_data: Vec<UpstreamDatumWithMetadata> = Vec::new();
 
-    if let Some(dist_name) = dist_name {
-        upstream_data.push(dist_name);
-    }
-    if let Some(version) = version {
-        upstream_data.push(version);
-    }
-    if let Some(summary) = summary {
-        upstream_data.push(summary);
-    }
-    if let Some(bug_database) = bug_database {
-        upstream_data.push(bug_database);
-    }
-    if let Some(repository) = repository {
-        upstream_data.push(repository);
-    }
-    if let Some(license) = license {
-        upstream_data.push(license);
-    }
-    if let Some(copyright) = copyright {
-        upstream_data.push(copyright);
+    if let Some(name) = parser.get("name") {
+        upstream_data.push(UpstreamDatumWithMetadata {
+            datum: UpstreamDatum::Name(name.to_string()),
+            certainty: Some(Certainty::Certain),
+            origin: Some(path.into()),
+        });
     }
 
-    if let Some(dist_name) = parser.get_from::<&str>(None, "name") {
+    if let Some(version) = parser.get("version") {
+        upstream_data.push(UpstreamDatumWithMetadata {
+            datum: UpstreamDatum::Version(version.to_string()),
+            certainty: Some(Certainty::Certain),
+            origin: Some(path.into()),
+        });
+    }
+
+    if let Some(summary) = parser.get("abstract") {
+        upstream_data.push(UpstreamDatumWithMetadata {
+            datum: UpstreamDatum::Summary(summary.to_string()),
+            certainty: Some(Certainty::Certain),
+            origin: Some(path.into()),
+        });
+    }
+
+    if let Some(bugtracker) = meta_resource("bugtracker.web") {
+        upstream_data.push(UpstreamDatumWithMetadata {
+            datum: UpstreamDatum::BugDatabase(bugtracker.to_string()),
+            certainty: Some(Certainty::Certain),
+            origin: Some(path.into()),
+        });
+    }
+
+    if let Some(repository) = meta_resource("repository.url") {
+        upstream_data.push(UpstreamDatumWithMetadata {
+            datum: UpstreamDatum::Repository(repository.to_string()),
+            certainty: Some(Certainty::Certain),
+            origin: Some(path.into()),
+        });
+    }
+
+    if let Some(license) = parser.get("license") {
+        upstream_data.push(UpstreamDatumWithMetadata {
+            datum: UpstreamDatum::License(license.to_string()),
+            certainty: Some(Certainty::Certain),
+            origin: Some(path.into()),
+        });
+    }
+
+    if let (Some(year), Some(holder)) =
+        (parser.get("copyright_year"), parser.get("copyright_holder"))
+    {
+        upstream_data.push(UpstreamDatumWithMetadata {
+            datum: UpstreamDatum::Copyright(format!("{} {}", year, holder)),
+            certainty: Some(Certainty::Certain),
+            origin: Some(path.into()),
+        });
+    }
+
+    if let Some(dist_name) = parser.get("name") {
         upstream_data.extend(guess_from_perl_dist_name(path, dist_name)?);
     }
 
@@ -633,6 +797,158 @@ mod tests {
         let text = "my %WriteMakefileArgs = (\n  \"DISTNAME\" => \"libfoo\",\n  \
                     \"NAME\" => $name,\n  FILENAME => 'foo',\n);\n";
         assert_eq!(makefile_pl_names(text), Vec::<String>::new());
+    }
+
+    #[test]
+    fn test_dist_ini_parse() {
+        let input = "\
+; leading comment
+name = Foo-Bar ; inline comment
+author = Alice <alice@example.com>
+author = Bob <bob@example.com>
+abstract = Support C# and \"quoted\" 'values' with \\backslash
+
+[@Filter / Basic]
+:version = 0.606
+-bundle = @Basic
+-remove = License
+-remove = Readme
+
+[Prereqs / RuntimeRequires]
+Scalar::Util = 1.20
+perl = 5.008
+
+[MakeMaker::Awesome]
+WriteMakefile_arg = 'OBJECT' => 'eol.o'
+empty =
+";
+        let ini = DistIni::parse(input).unwrap();
+        assert_eq!(ini.get("name"), Some("Foo-Bar"));
+        assert_eq!(
+            ini.get_all("author").collect::<Vec<_>>(),
+            vec!["Alice <alice@example.com>", "Bob <bob@example.com>"]
+        );
+        assert_eq!(
+            ini.get("abstract"),
+            Some("Support C# and \"quoted\" 'values' with \\backslash")
+        );
+        assert_eq!(ini.sections.len(), 3);
+        assert_eq!(ini.sections[0].package, "@Filter");
+        assert_eq!(ini.sections[0].name, "Basic");
+        assert_eq!(ini.sections[0].get(":version"), Some("0.606"));
+        assert_eq!(ini.sections[0].get("-bundle"), Some("@Basic"));
+        assert_eq!(
+            ini.sections[0].get_all("-remove").collect::<Vec<_>>(),
+            vec!["License", "Readme"]
+        );
+        assert_eq!(ini.sections[1].package, "Prereqs");
+        assert_eq!(ini.sections[1].name, "RuntimeRequires");
+        assert_eq!(ini.sections[1].get("Scalar::Util"), Some("1.20"));
+        assert_eq!(ini.sections[1].get("perl"), Some("5.008"));
+        assert_eq!(ini.sections[2].package, "MakeMaker::Awesome");
+        assert_eq!(ini.sections[2].name, "MakeMaker::Awesome");
+        assert_eq!(
+            ini.sections[2].get("WriteMakefile_arg"),
+            Some("'OBJECT' => 'eol.o'")
+        );
+        assert_eq!(ini.sections[2].get("empty"), Some(""));
+    }
+
+    #[test]
+    fn test_dist_ini_parse_errors() {
+        assert_eq!(
+            DistIni::parse("not an assignment").unwrap_err(),
+            DistIniParseError {
+                line: 1,
+                message: "syntax error: \"not an assignment\"".to_string(),
+            }
+        );
+        assert_eq!(
+            DistIni::parse("# hash is not a comment").unwrap_err(),
+            DistIniParseError {
+                line: 1,
+                message: "syntax error: \"# hash is not a comment\"".to_string(),
+            }
+        );
+        assert_eq!(
+            DistIni::parse("[]").unwrap_err(),
+            DistIniParseError {
+                line: 1,
+                message: "empty section header".to_string(),
+            }
+        );
+        assert_eq!(
+            DistIni::parse("[ / Name]").unwrap_err(),
+            DistIniParseError {
+                line: 1,
+                message: "empty package in section header".to_string(),
+            }
+        );
+        assert_eq!(
+            DistIni::parse("= value").unwrap_err(),
+            DistIniParseError {
+                line: 1,
+                message: "empty property name".to_string(),
+            }
+        );
+        assert_eq!(
+            DistIni::parse("[unclosed").unwrap_err(),
+            DistIniParseError {
+                line: 1,
+                message: "syntax error: \"[unclosed\"".to_string(),
+            }
+        );
+    }
+
+    #[test]
+    fn test_guess_from_dist_ini_plugin_version() {
+        let td = tempfile::tempdir().unwrap();
+        let path = td.path().join("dist.ini");
+        std::fs::write(
+            &path,
+            "version=0.341
+
+name=IPC-System-Options
+
+[@Filter]
+bundle=@Author::PERLANCAR
+:version=0.606
+",
+        )
+        .unwrap();
+        let data = guess_from_dist_ini(&path, &GuesserSettings::default()).unwrap();
+        assert_eq!(
+            data.into_iter().map(|d| d.datum).collect::<Vec<_>>(),
+            vec![
+                UpstreamDatum::Name("IPC-System-Options".to_string()),
+                UpstreamDatum::Version("0.341".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_guess_from_dist_ini_named_meta_resources() {
+        let td = tempfile::tempdir().unwrap();
+        let path = td.path().join("dist.ini");
+        std::fs::write(
+            &path,
+            "name = Foo-Bar
+
+[MetaResources / Custom]
+bugtracker.web = https://example.com/bugs
+repository.url = https://example.com/repo.git
+",
+        )
+        .unwrap();
+        let data = guess_from_dist_ini(&path, &GuesserSettings::default()).unwrap();
+        assert_eq!(
+            data.into_iter().map(|d| d.datum).collect::<Vec<_>>(),
+            vec![
+                UpstreamDatum::Name("Foo-Bar".to_string()),
+                UpstreamDatum::BugDatabase("https://example.com/bugs".to_string()),
+                UpstreamDatum::Repository("https://example.com/repo.git".to_string()),
+            ]
+        );
     }
 
     #[test]
