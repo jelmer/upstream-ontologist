@@ -148,8 +148,8 @@ pub struct Crate {
     pub license: Option<String>,
     /// Various links
     pub links: HashMap<String, Option<String>>,
-    /// Maximum stable version
-    pub max_stable_version: semver::Version,
+    /// Maximum stable version, if there are any stable versions
+    pub max_stable_version: Option<semver::Version>,
     /// Maximum version
     pub max_version: semver::Version,
     /// Crate name
@@ -548,6 +548,17 @@ mod crates_io_tests {
         let crate_info: CrateInfo = serde_json::from_str(data).unwrap();
 
         assert_eq!(crate_info.crate_.name, "breezy");
+    }
+
+    #[test]
+    fn test_load_crate_info_without_stable_version() {
+        let mut data: serde_json::Value =
+            serde_json::from_str(include_str!("../testdata/crates.io.json")).unwrap();
+        data["crate"]["max_stable_version"] = serde_json::Value::Null;
+
+        let crate_info: CrateInfo = serde_json::from_value(data).unwrap();
+
+        assert_eq!(crate_info.crate_.max_stable_version, None);
     }
 
     #[test]
