@@ -2874,7 +2874,7 @@ impl From<std::io::Error> for ProviderError {
 
 impl From<reqwest::Error> for ProviderError {
     fn from(e: reqwest::Error) -> Self {
-        ProviderError::Other(e.to_string())
+        HTTPJSONError::HTTPError(e).into()
     }
 }
 
@@ -4268,6 +4268,28 @@ impl Guesser for EnvironmentGuesser {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn test_provider_error_from_reqwest() {
+        use std::io::{Read, Write};
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let _ = stream.read(&mut [0; 1024]).unwrap();
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nfoo")
+                .unwrap();
+        });
+        let response = reqwest::get(url).await.unwrap();
+        let error = ProviderError::from(response.bytes().await.unwrap_err());
+        server.join().unwrap();
+        assert!(matches!(
+            error,
+            ProviderError::HttpJsonError(e) if matches!(*e, HTTPJSONError::HTTPError(_))
+        ));
+    }
 
     struct FailingRepository;
 
