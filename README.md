@@ -15,6 +15,8 @@ but it is meant to be distribution-agnostic.
 Provided Fields
 ---------------
 
+The most common fields are listed below.
+
 Standard fields:
 
 * ``Name``: human name of the upstream project
