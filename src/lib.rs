@@ -2990,7 +2990,6 @@ const OLD_STATIC_GUESSERS: &[(&str, OldAsyncGuesser)] = &[
             crate::providers::package_yaml::guess_from_package_yaml(&path, &settings)
         })
     }),
-    #[cfg(feature = "dist-ini")]
     ("dist.ini", |path, settings| {
         Box::pin(async move { crate::providers::perl::guess_from_dist_ini(&path, &settings) })
     }),
