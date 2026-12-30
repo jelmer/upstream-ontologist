@@ -874,6 +874,11 @@ impl UpstreamDatum {
 
     /// Checks if this datum is known to be a bad guess based on common patterns
     pub fn known_bad_guess(&self) -> bool {
+        if let Some(s) = self.as_str() {
+            if s.is_empty() {
+                return true;
+            }
+        }
         match self {
             UpstreamDatum::BugDatabase(s) | UpstreamDatum::BugSubmit(s) => {
                 if known_bad_url(s) {
@@ -4295,6 +4300,14 @@ mod tests {
             .unwrap_err();
         assert!(matches!(err, ProviderError::ParseError(ref e) if e == "broken"));
         assert_eq!(metadata, vec![]);
+    }
+
+    #[test]
+    fn test_known_bad_guess_empty_string() {
+        assert!(UpstreamDatum::Name("".to_string()).known_bad_guess());
+        assert!(UpstreamDatum::Version("".to_string()).known_bad_guess());
+        assert!(UpstreamDatum::Homepage("".to_string()).known_bad_guess());
+        assert!(!UpstreamDatum::Name("foo".to_string()).known_bad_guess());
     }
 
     #[test]
