@@ -1,8 +1,8 @@
-.TH AUTODOAP 1 'September 2023' 'autodoap 0.1.36' 'User Commands'
+.TH AUTODOAP 1 "December 2026" "autodoap 0.3.28" "User Commands"
 .SH NAME
 autodoap \- automatically write DOAP files for upstream projects
 .SH DESCRIPTION
-autodoap [\-h] [\-\-trust] [\-\-disable\-net\-access] [\-\-check] [\-\-consult\-external\-directory] [\-\-version] [path]
+autodoap [\-h] [\-\-trust] [\-\-debug] [\-\-disable\-net\-access] [\-\-check] [\-\-consult\-external\-directory] [\-\-version] [path]
 This tool tries to guess upstream metadata (Homepage, Contact, VCS Repository)
 information for an upstream project. It does this by parsing various files in the
 package, and possibly calling out to external services (unless --disable-net-access is specified).
@@ -17,6 +17,9 @@ show this help message and exit
 .TP
 \fB\-\-trust\fR
 Whether to allow running code from the package.
+.TP
+\fB\-\-debug\fR
+Enable debug logging.
 .TP
 \fB\-\-disable\-net\-access\fR
 Do not probe external services.
