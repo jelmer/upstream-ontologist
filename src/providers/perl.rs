@@ -420,12 +420,17 @@ pub fn guess_from_makefile_pl(
     let reader = BufReader::new(file);
     let mut results = Vec::new();
     let name_regex = regex!("name '([^'\"]+)';$");
+    // The name of the main module, as passed to WriteMakefile.
+    let makemaker_name_regex = regex!(r#"(?:^|[\s({,])['"]?NAME['"]?\s*=>\s*['"]([\w:]+)['"]"#);
     let repository_regex = regex!("repository '([^'\"]+)';$");
 
     for line in reader.lines().map_while(Result::ok) {
-        if let Some(captures) = name_regex.captures(&line) {
-            dist_name = Some(captures.get(1).unwrap().as_str().to_owned());
-            let name = dist_name.as_ref().unwrap().to_owned();
+        let captures = name_regex
+            .captures(&line)
+            .or_else(|| makemaker_name_regex.captures(&line));
+        if let Some(captures) = captures {
+            let name = captures[1].replace("::", "-");
+            dist_name = Some(name.clone());
             results.push(UpstreamDatumWithMetadata {
                 datum: UpstreamDatum::Name(name),
                 certainty: Some(Certainty::Confident),
@@ -593,6 +598,42 @@ pub async fn load_cpan_distribution(distribution: &str) -> Result<CpanDistributi
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn makefile_pl_names(text: &str) -> Vec<String> {
+        let td = tempfile::tempdir().unwrap();
+        let path = td.path().join("Makefile.PL");
+        std::fs::write(&path, text).unwrap();
+        guess_from_makefile_pl(&path, &GuesserSettings::default())
+            .unwrap()
+            .into_iter()
+            .map(|d| match d.datum {
+                UpstreamDatum::Name(name) => name,
+                datum => panic!("unexpected {:?}", datum),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn test_makefile_pl_module_install() {
+        assert_eq!(makefile_pl_names("name 'Foo-Bar';\n"), ["Foo-Bar"]);
+    }
+
+    #[test]
+    fn test_makefile_pl_makemaker() {
+        for text in [
+            "WriteMakefile (\n    NAME => 'Foo::Bar',\n    VERSION_FROM => $pm,\n);\n",
+            "WriteMakefile('NAME' => \"Foo::Bar\", 'VERSION' => '1.0');\n",
+        ] {
+            assert_eq!(makefile_pl_names(text), ["Foo-Bar"]);
+        }
+    }
+
+    #[test]
+    fn test_makefile_pl_other_names() {
+        let text = "my %WriteMakefileArgs = (\n  \"DISTNAME\" => \"libfoo\",\n  \
+                    \"NAME\" => $name,\n  FILENAME => 'foo',\n);\n";
+        assert_eq!(makefile_pl_names(text), Vec::<String>::new());
+    }
 
     #[test]
     fn test_meta_yml_resources_wrong_types() {
