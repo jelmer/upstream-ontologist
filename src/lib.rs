@@ -3086,20 +3086,25 @@ const OLD_STATIC_GUESSERS: &[(&str, OldAsyncGuesser)] = &[
     }),
 ];
 
-/// Languages that READMEs are commonly translated to.
-const README_LANGUAGES: &[&str] = &[
-    "ar", "bn", "ca", "cn", "cs", "da", "de", "el", "es", "fa", "fi", "fr", "he", "hi", "hu", "id",
-    "it", "ja", "jp", "ko", "kr", "nl", "pl", "pt", "ro", "ru", "sv", "th", "tr", "tw", "uk", "ur",
-    "vi", "zh",
+/// Supported README filenames, in preference order (matched case-insensitively).
+const README_FILENAMES: &[&str] = &[
+    "readme.en.md",
+    "readme_en.md",
+    "readme-en.md",
+    "readme.en.rst",
+    "readme.en.txt",
+    "readme.md",
+    "readme.markdown",
+    "readme.mkd",
+    "readme.rst",
+    "readme.txt",
+    "readme.pod",
+    "readme.rdoc",
+    "readme.adoc",
+    "readme.asciidoc",
+    "readme.org",
+    "readme",
 ];
-
-/// Whether this is a README in another language than English, e.g. README.zh-CN.md.
-fn is_translated_readme(filename: &str) -> bool {
-    let filename = filename.to_lowercase();
-    regex!(r"^readme[._-]([a-z]{2})(?:[_-][a-z]+)?\.[a-z]+$")
-        .captures(&filename)
-        .is_some_and(|captures| README_LANGUAGES.contains(&&captures[1]))
-}
 
 fn find_guessers(path: &std::path::Path, settings: &GuesserSettings) -> Vec<Box<dyn Guesser>> {
     let mut candidates: Vec<Box<dyn Guesser>> = Vec::new();
@@ -3318,43 +3323,33 @@ fn find_guessers(path: &std::path::Path, settings: &GuesserSettings) -> Vec<Box<
         .unwrap()
         .filter_map(|entry| {
             let entry = entry.unwrap();
-            let filename = entry.file_name().to_string_lossy().to_string();
-            if !(filename.to_lowercase().starts_with("readme")
-                || filename.to_lowercase().starts_with("hacking")
-                || filename.to_lowercase().starts_with("contributing"))
-            {
+            let filename = entry.file_name();
+            let lower = filename.to_string_lossy().to_lowercase();
+            if let Some(pos) = README_FILENAMES.iter().position(|&name| name == lower) {
+                return Some((pos, filename));
+            }
+            if !(lower.starts_with("hacking") || lower.starts_with("contributing")) {
                 return None;
             }
-
-            if filename.ends_with('~') || is_translated_readme(&filename) {
+            if lower.ends_with('~') {
                 return None;
             }
-
             let extension = entry
                 .path()
                 .extension()
                 .map(|s| s.to_string_lossy().to_string());
-
             if extension.as_deref() == Some("html")
                 || extension.as_deref() == Some("pdf")
                 || extension.as_deref() == Some("xml")
             {
                 return None;
             }
-            Some(entry.file_name())
+            Some((README_FILENAMES.len(), filename))
         })
         .collect::<Vec<_>>();
-    // The order of directory entries differs between file systems. READMEs are the
-    // most likely to describe the project.
-    readme_filenames.sort_by_key(|filename| {
-        let is_readme = filename
-            .to_string_lossy()
-            .to_lowercase()
-            .starts_with("readme");
-        (!is_readme, filename.clone())
-    });
+    readme_filenames.sort();
 
-    for filename in readme_filenames {
+    for (_, filename) in readme_filenames {
         candidates.push(Box::new(PathGuesser {
             name: filename.to_string_lossy().to_string(),
             subpath: path.join(&filename),
@@ -4355,22 +4350,6 @@ mod tests {
                 .unwrap(),
             Url::parse("https://sourceforge.net/p/dulwich/bugs").unwrap()
         );
-    }
-
-    #[test]
-    fn test_is_translated_readme() {
-        for name in ["README.ar.md", "README_zh-CN.md", "readme-pt_br.rst"] {
-            assert!(is_translated_readme(name), "{}", name);
-        }
-        for name in [
-            "README",
-            "README.md",
-            "README.en.md",
-            "README-js.md",
-            "README.it",
-        ] {
-            assert!(!is_translated_readme(name), "{}", name);
-        }
     }
 
     #[test]

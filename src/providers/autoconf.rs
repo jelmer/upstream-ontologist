@@ -68,13 +68,14 @@ pub fn guess_from_configure(
         if value.starts_with('\'') && value.ends_with('\'') {
             if value.len() >= 2 {
                 value = &value[1..value.len() - 1];
-                if value.is_empty() {
-                    continue;
-                }
             } else {
                 // Single quote character, skip it
                 continue;
             }
+        }
+
+        if value.is_empty() {
+            continue;
         }
 
         match key {
@@ -186,6 +187,16 @@ mod tests {
         let data = result.unwrap();
         // Empty quoted value should be skipped
         assert_eq!(data.len(), 0);
+    }
+
+    #[test]
+    fn test_empty_value() {
+        let mut file = NamedTempFile::new().unwrap();
+        writeln!(file, "PACKAGE_NAME=\nPACKAGE_VERSION=").unwrap();
+
+        let result = guess_from_configure(file.path(), &GuesserSettings::default());
+
+        assert_eq!(result.unwrap().len(), 0);
     }
 
     #[test]
