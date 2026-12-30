@@ -3080,6 +3080,26 @@ const OLD_STATIC_GUESSERS: &[(&str, OldAsyncGuesser)] = &[
     }),
 ];
 
+/// Supported README filenames, in preference order (matched case-insensitively).
+const README_FILENAMES: &[&str] = &[
+    "readme.en.md",
+    "readme_en.md",
+    "readme-en.md",
+    "readme.en.rst",
+    "readme.en.txt",
+    "readme.md",
+    "readme.markdown",
+    "readme.mkd",
+    "readme.rst",
+    "readme.txt",
+    "readme.pod",
+    "readme.rdoc",
+    "readme.adoc",
+    "readme.asciidoc",
+    "readme.org",
+    "readme",
+];
+
 fn find_guessers(path: &std::path::Path, settings: &GuesserSettings) -> Vec<Box<dyn Guesser>> {
     let mut candidates: Vec<Box<dyn Guesser>> = Vec::new();
 
@@ -3293,38 +3313,37 @@ fn find_guessers(path: &std::path::Path, settings: &GuesserSettings) -> Vec<Box<
         );
     }
 
-    let readme_filenames = std::fs::read_dir(&path)
+    let mut readme_filenames = std::fs::read_dir(&path)
         .unwrap()
         .filter_map(|entry| {
             let entry = entry.unwrap();
-            let filename = entry.file_name().to_string_lossy().to_string();
-            if !(filename.to_lowercase().starts_with("readme")
-                || filename.to_lowercase().starts_with("hacking")
-                || filename.to_lowercase().starts_with("contributing"))
-            {
+            let filename = entry.file_name();
+            let lower = filename.to_string_lossy().to_lowercase();
+            if let Some(pos) = README_FILENAMES.iter().position(|&name| name == lower) {
+                return Some((pos, filename));
+            }
+            if !(lower.starts_with("hacking") || lower.starts_with("contributing")) {
                 return None;
             }
-
-            if filename.ends_with('~') {
+            if lower.ends_with('~') {
                 return None;
             }
-
             let extension = entry
                 .path()
                 .extension()
                 .map(|s| s.to_string_lossy().to_string());
-
             if extension.as_deref() == Some("html")
                 || extension.as_deref() == Some("pdf")
                 || extension.as_deref() == Some("xml")
             {
                 return None;
             }
-            Some(entry.file_name())
+            Some((README_FILENAMES.len(), filename))
         })
         .collect::<Vec<_>>();
+    readme_filenames.sort();
 
-    for filename in readme_filenames {
+    for (_, filename) in readme_filenames {
         candidates.push(Box::new(PathGuesser {
             name: filename.to_string_lossy().to_string(),
             subpath: path.join(&filename),
