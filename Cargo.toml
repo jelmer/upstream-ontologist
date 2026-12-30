@@ -70,6 +70,7 @@ default = [
 	"dist-ini",
 	"cargo",
 	"r-description",
+	"octave",
 	"pyproject-toml",
 	"python-pkginfo",
 	"debian",
@@ -84,6 +85,7 @@ opam = ["dep:opam-file-rs"]
 dist-ini = ["dep:rust-ini"]
 cargo = ["dep:cargo_toml"]
 r-description = ["dep:r-description", "dep:deb822-fast"]
+octave = ["dep:deb822-fast"]
 pyproject-toml = ["dep:pyproject-toml", "dep:toml"]
 python-pkginfo = ["dep:python-pkginfo"]
 setup-cfg = ["dep:rust-ini"]

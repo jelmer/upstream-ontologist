@@ -41,6 +41,9 @@ pub mod nuspec;
 /// OCaml OPAM metadata provider
 #[cfg(feature = "opam")]
 pub mod ocaml;
+/// Octave package metadata provider
+#[cfg(feature = "octave")]
+pub mod octave;
 /// NPM package.json metadata provider
 pub mod package_json;
 /// PEAR package.xml metadata provider
