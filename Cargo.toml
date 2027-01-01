@@ -152,7 +152,7 @@ version = ">=0.4, <0.5"
 optional = true
 
 [dependencies.pyproject-toml]
-version = ">=0.13.3, <0.14"
+version = ">=0.13.3, <0.15"
 optional = true
 
 [dependencies.python-pkginfo]
