@@ -24,7 +24,7 @@ pub async fn guess_from_r_description(
     let mut results = Vec::new();
 
     results.push(UpstreamDatumWithMetadata {
-        datum: UpstreamDatum::Name(msg.name),
+        datum: UpstreamDatum::Name(msg.name.trim_end().to_string()),
         certainty: Some(Certainty::Certain),
         origin: Some(path.into()),
     });
@@ -59,13 +59,13 @@ pub async fn guess_from_r_description(
     });
 
     results.push(UpstreamDatumWithMetadata {
-        datum: UpstreamDatum::License(msg.license),
+        datum: UpstreamDatum::License(msg.license.trim_end().to_string()),
         certainty: Some(Certainty::Certain),
         origin: Some(path.into()),
     });
 
     results.push(UpstreamDatumWithMetadata {
-        datum: UpstreamDatum::Summary(msg.title),
+        datum: UpstreamDatum::Summary(msg.title.trim_end().to_string()),
         certainty: Some(Certainty::Certain),
         origin: Some(path.into()),
     });
@@ -289,6 +289,32 @@ interface to 'libcurl' (<https://curl.haxx.se/libcurl>)."#
         assert_eq!(
             vec![UpstreamDatum::Archive("Bioconductor".to_string())],
             guess_archive(&format!("{description}biocViews: Software,\n  Genetics\n")).await
+        );
+    }
+
+    #[tokio::test]
+    async fn test_trailing_whitespace() {
+        let td = tempfile::tempdir().unwrap();
+        let path = td.path().join("DESCRIPTION");
+        std::fs::write(
+            &path,
+            "Package: BUS \nTitle: Foo \nVersion: 1.0\nLicense: MIT \nDescription: Does foo.\n",
+        )
+        .unwrap();
+        let data = guess_from_r_description(&path, &GuesserSettings::default())
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|d| d.datum)
+            .filter(|d| ["Name", "Summary", "License"].contains(&d.field()))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            vec![
+                UpstreamDatum::Name("BUS".to_string()),
+                UpstreamDatum::License("MIT".to_string()),
+                UpstreamDatum::Summary("Foo".to_string()),
+            ],
+            data
         );
     }
 }
